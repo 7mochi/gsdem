@@ -21,17 +21,15 @@ data class ContentSource(val label: String, val directory: Path)
 
 /** The game folders searched in order for a file. */
 class GameContent private constructor(val sources: List<ContentSource>) {
-    /** Finds [name] in the first folder that has it. */
-    fun find(name: String): Path {
+    /** Finds [name] in the first folder that has it, or returns null. */
+    fun find(name: String): Path? {
         val parts = components(name)
         for (source in sources) {
             val path = findIn(source.directory, parts)
             if (path != null) return path
         }
 
-        val labels = sources.joinToString { it.label }
-
-        throw AssetException("${parts.joinToString("/")} is in none of $labels")
+        return null
     }
 
     /** Reads the contents of [path]. */
@@ -43,7 +41,15 @@ class GameContent private constructor(val sources: List<ContentSource>) {
         }
 
     /** Finds and reads [name]. */
-    fun read(name: String): ByteArray = read(find(name))
+    fun read(name: String): ByteArray {
+        val path =
+            find(name)
+                ?: throw AssetException(
+                    "${name.replace('\\', '/')} is in none of ${sources.joinToString { it.label }}"
+                )
+
+        return read(path)
+    }
 
     /** Searches [install] for [game] and any folders selected by [options]. */
     constructor(

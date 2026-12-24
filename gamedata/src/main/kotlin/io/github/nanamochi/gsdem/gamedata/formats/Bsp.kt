@@ -3,6 +3,7 @@ package io.github.nanamochi.gsdem.gamedata.formats
 import com.badlogic.gdx.math.Vector3
 import io.github.nanamochi.gsdem.dem.binary.BinaryReader
 import io.github.nanamochi.gsdem.gamedata.AssetException
+import io.github.nanamochi.gsdem.gamedata.GameContent
 
 private const val BSP_VERSION = 30
 private const val BSP_LUMPS = 15
@@ -116,6 +117,42 @@ class Bsp(bytes: ByteArray) {
                     faceCount = reader.readInt(),
                 )
             }
+    }
+
+    /**
+     * Replaces external miptex references with textures from the WADs listed on the worldspawn.
+     * External references not found in those WADs become [Texture.Missing].
+     */
+    fun loadTextures(content: GameContent): List<Texture> {
+        if (textures.none { it is Texture.External }) return textures
+
+        val worldspawn = entities.firstOrNull { it.properties["classname"] == "worldspawn" }
+        val names =
+            worldspawn
+                ?.properties
+                ?.get("wad")
+                ?.split(';')
+                ?.map { it.trim().replace('\\', '/').substringAfterLast('/') }
+                ?.filter { it.isNotEmpty() }
+                ?.distinctBy { it.lowercase() }
+                .orEmpty()
+        val wads = ArrayList<Wad>(names.size)
+        for (name in names) {
+            val path = content.find(name) ?: continue
+            wads.add(Wad(content.read(path)))
+        }
+
+        return textures.map { texture ->
+            when (texture) {
+                is Texture.External ->
+                    wads
+                        .firstNotNullOfOrNull { wad ->
+                            wad.find(texture.name)?.let { entry -> wad.mipTexture(entry) }
+                        }
+                        ?.let { Texture.Embedded(it) } ?: Texture.Missing
+                else -> texture
+            }
+        }
     }
 
     /** An entity from the BSP entity lump. */
