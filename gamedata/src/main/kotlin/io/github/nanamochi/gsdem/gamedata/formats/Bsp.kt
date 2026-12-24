@@ -4,6 +4,8 @@ import com.badlogic.gdx.math.Vector3
 import io.github.nanamochi.gsdem.dem.binary.BinaryReader
 import io.github.nanamochi.gsdem.gamedata.AssetException
 import io.github.nanamochi.gsdem.gamedata.GameContent
+import kotlin.math.ceil
+import kotlin.math.floor
 
 private const val BSP_VERSION = 30
 private const val BSP_LUMPS = 15
@@ -18,6 +20,8 @@ private const val MODEL_SIZE = 64
 private const val MAX_RECORDS = 16 * 1024 * 1024
 private const val MAX_TEXTURES = 16 * 1024
 private const val MAX_ENTITY_BYTES = 16 * 1024 * 1024
+private const val LUXEL = 16
+private const val MAX_LUXELS = 64
 
 /** Parsed BSP30 map data. */
 class Bsp(bytes: ByteArray) {
@@ -155,6 +159,52 @@ class Bsp(bytes: ByteArray) {
         }
     }
 
+    /** Loads one [Lightmap] per face, or null for faces without a lightmap. */
+    fun loadLightmaps(): List<Lightmap?> = faces.map { face ->
+        val info = textureInfo.getOrNull(face.textureInfo) ?: return@map null
+        val name = textures.getOrNull(info.textureIndex)?.name?.lowercase().orEmpty()
+        val turbulent = name.startsWith("!") || (info.flags and 1) != 0
+        if (name.startsWith("sky") || turbulent || face.lightmapOffset < 0) return@map null
+
+        val points = facePoints(face) ?: return@map null
+
+        var loS = Float.POSITIVE_INFINITY
+        var hiS = Float.NEGATIVE_INFINITY
+        var loT = Float.POSITIVE_INFINITY
+        var hiT = Float.NEGATIVE_INFINITY
+
+        for (point in points) {
+            val s = point.dot(info.sAxis) + info.sShift
+            val t = point.dot(info.tAxis) + info.tShift
+            if (s < loS) loS = s
+            if (s > hiS) hiS = s
+            if (t < loT) loT = t
+            if (t > hiT) hiT = t
+        }
+
+        val minS = floor(loS / LUXEL).toInt()
+        val minT = floor(loT / LUXEL).toInt()
+        val width = ceil(hiS / LUXEL).toInt() - minS + 1
+        val height = ceil(hiT / LUXEL).toInt() - minT + 1
+        if (width !in 1..MAX_LUXELS || height !in 1..MAX_LUXELS) return@map null
+
+        val styles = face.styles.takeWhile { (it.toInt() and 0xFF) != 255 }
+        if (styles.isEmpty()) return@map null
+
+        val bytes = width.toLong() * height.toLong() * 3L * styles.size.toLong()
+        val end = face.lightmapOffset.toLong() + bytes
+        if (end > lighting.size.toLong()) return@map null
+
+        Lightmap(
+            minS = minS,
+            minT = minT,
+            width = width,
+            height = height,
+            styles = styles.toByteArray(),
+            data = lighting.copyOfRange(face.lightmapOffset, end.toInt()),
+        )
+    }
+
     /** An entity from the BSP entity lump. */
     data class Entity(val properties: Map<String, String>)
 
@@ -217,6 +267,20 @@ class Bsp(bytes: ByteArray) {
         val lightmapOffset: Int,
     )
 
+    /**
+     * A face's lightmap grid with [width] x [height] luxels. [minS] and [minT] are the first
+     * luxel's texture coordinates divided by 16. [data] contains one RGB block of `width * height *
+     * 3` bytes per style in [styles].
+     */
+    data class Lightmap(
+        val minS: Int,
+        val minT: Int,
+        val width: Int,
+        val height: Int,
+        val styles: ByteArray,
+        val data: ByteArray,
+    )
+
     /** A BSP edge between two vertices. */
     data class Edge(val v0: Int, val v1: Int)
 
@@ -230,6 +294,21 @@ class Bsp(bytes: ByteArray) {
         val firstFace: Int,
         val faceCount: Int,
     )
+
+    private fun facePoints(face: Face): List<Vector3>? {
+        if (face.edgeCount < 3) return null
+
+        val points = ArrayList<Vector3>(face.edgeCount)
+        for (index in 0 until face.edgeCount) {
+            val surfaceEdge = surfaceEdges.getOrNull(face.firstEdge + index) ?: return null
+            val forward = surfaceEdge >= 0
+            val edge = edges.getOrNull(if (forward) surfaceEdge else -surfaceEdge) ?: return null
+            val vertex = vertices.getOrNull(if (forward) edge.v0 else edge.v1) ?: return null
+            points.add(vertex)
+        }
+
+        return points
+    }
 }
 
 private fun readEntities(bytes: ByteArray, range: LumpRange): List<Bsp.Entity> {
