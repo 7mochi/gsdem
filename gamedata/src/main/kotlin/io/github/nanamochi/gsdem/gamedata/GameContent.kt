@@ -1,0 +1,191 @@
+package io.github.nanamochi.gsdem.gamedata
+
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
+import java.nio.file.NotDirectoryException
+import java.nio.file.Path
+
+private val FALLBACK_DIR = Regex("""^\s*fallback_dir\s+"?([^"\s]+)"?\s*$""")
+private const val ENGINE_FALLBACK = "valve"
+
+/** Content folders searched in addition to a game's base folder. */
+data class ContentOptions(
+    val language: String? = null,
+    val hd: Boolean = false,
+    val addon: Boolean = false,
+)
+
+/** One game folder searched for files. */
+data class ContentSource(val label: String, val directory: Path)
+
+/** The game folders searched in order for a file. */
+class GameContent private constructor(val sources: List<ContentSource>) {
+    /** Finds [name] in the first folder that has it. */
+    fun find(name: String): Path {
+        val parts = components(name)
+        for (source in sources) {
+            val path = findIn(source.directory, parts)
+            if (path != null) return path
+        }
+
+        val labels = sources.joinToString { it.label }
+
+        throw AssetException("${parts.joinToString("/")} is in none of $labels")
+    }
+
+    /** Reads the contents of [path]. */
+    fun read(path: Path): ByteArray =
+        try {
+            Files.readAllBytes(path)
+        } catch (cause: IOException) {
+            throw AssetException("cannot read $path: ${cause.message}", cause)
+        }
+
+    /** Finds and reads [name]. */
+    fun read(name: String): ByteArray = read(find(name))
+
+    /** Searches [install] for [game] and any folders selected by [options]. */
+    constructor(
+        install: Path,
+        game: String,
+        options: ContentOptions = ContentOptions(),
+    ) : this(sourcesIn(install, game, options) { name -> name })
+
+    /** Searches each install in order for [game] and any folders selected by [options]. */
+    constructor(
+        installs: List<Path>,
+        game: String,
+        options: ContentOptions = ContentOptions(),
+    ) : this(
+        installs.flatMapIndexed { index, install ->
+            sourcesIn(install, game, options) { name ->
+                if (index == 0) name else install.resolve(name).toString()
+            }
+        }
+    )
+}
+
+private fun sourcesIn(
+    install: Path,
+    game: String,
+    options: ContentOptions,
+    label: (String) -> String,
+): List<ContentSource> {
+    val base = oneComponent(game, "game folder")
+    val language = options.language?.let { oneComponent(it, "language folder") }
+    val games = buildList {
+        add(base)
+        entryName(install, base)?.let { baseFolder ->
+            fallbackDir(install.resolve(baseFolder))?.let { fallback ->
+                val valid = oneComponent(fallback, "fallback_dir")
+                if (none { it.equals(valid, ignoreCase = true) }) add(valid)
+            }
+        }
+        if (none { it.equals(ENGINE_FALLBACK, ignoreCase = true) }) add(ENGINE_FALLBACK)
+    }
+
+    val sources = ArrayList<ContentSource>()
+    for (gameFolder in games) {
+        val folders = buildList {
+            if (options.addon) add("${gameFolder}_addon")
+            if (language != null) add("${gameFolder}_$language")
+            if (options.hd) add("${gameFolder}_hd")
+            add(gameFolder)
+            add("${gameFolder}_downloads")
+        }
+
+        for (folder in folders) {
+            val entry = entryName(install, folder) ?: continue
+            val directory = install.resolve(entry)
+            if (Files.isDirectory(directory)) {
+                sources.add(ContentSource(label(entry), directory))
+            }
+        }
+    }
+
+    return sources
+}
+
+private fun findIn(root: Path, parts: List<String>): Path? {
+    var current = root
+    for (part in parts) {
+        val match = entryName(current, part) ?: return null
+        current = current.resolve(match)
+    }
+
+    return current.takeIf { Files.isRegularFile(it) }
+}
+
+private fun entryName(directory: Path, name: String): String? {
+    val entries = listDirectory(directory) ?: return null
+    if (name in entries) return name
+
+    val matches = entries.filter { it.equals(name, ignoreCase = true) }
+    return when (matches.size) {
+        0 -> null
+        1 -> matches[0]
+        else ->
+            throw AssetException(
+                "$name matches more than one entry ignoring case: " + matches.joinToString()
+            )
+    }
+}
+
+private fun listDirectory(directory: Path): List<String>? =
+    try {
+        Files.list(directory).use { stream ->
+            stream.map { it.fileName.toString() }.toList()
+        }
+    } catch (_: NoSuchFileException) {
+        null
+    } catch (_: NotDirectoryException) {
+        null
+    } catch (cause: IOException) {
+        throw AssetException("cannot list $directory: ${cause.message}", cause)
+    }
+
+private fun fallbackDir(gameFolder: Path): String? {
+    val fileName = entryName(gameFolder, "liblist.gam") ?: return null
+    val file = gameFolder.resolve(fileName)
+    val text =
+        try {
+            Files.readAllBytes(file).decodeToString()
+        } catch (cause: IOException) {
+            throw AssetException("cannot read $file: ${cause.message}", cause)
+        }
+
+    for (line in text.lineSequence()) {
+        val code = line.substringBefore("//").trim()
+        val match = FALLBACK_DIR.matchEntire(code) ?: continue
+
+        return match.groupValues[1]
+    }
+
+    return null
+}
+
+private fun components(name: String): List<String> {
+    val normalized = name.replace('\\', '/')
+    if (normalized.isEmpty()) throw AssetException("empty asset name")
+    if (normalized.startsWith("/") || normalized.contains(':')) {
+        throw AssetException("asset name $name is outside the game folders")
+    }
+    if (normalized.contains('\u0000')) {
+        throw AssetException("asset name contains a NUL character")
+    }
+
+    val parts = normalized.split('/')
+    if (parts.any { it.isEmpty() || it == "." || it == ".." }) {
+        throw AssetException("asset name $name escapes the game folders")
+    }
+
+    return parts
+}
+
+private fun oneComponent(name: String, label: String): String {
+    val parts = components(name)
+    if (parts.size != 1) throw AssetException("$label $name has more than one component")
+
+    return parts[0]
+}
