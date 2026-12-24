@@ -1,61 +1,52 @@
 package io.github.nanamochi.gsdem.ui.screen
 
-import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.ScreenAdapter
 import com.badlogic.gdx.graphics.Color
-import com.badlogic.gdx.math.MathUtils
-import com.badlogic.gdx.scenes.scene2d.Stage
-import com.badlogic.gdx.scenes.scene2d.actions.Actions
-import com.badlogic.gdx.scenes.scene2d.ui.Skin
-import com.badlogic.gdx.scenes.scene2d.ui.Window
 import com.badlogic.gdx.utils.ScreenUtils
-import com.badlogic.gdx.utils.viewport.FitViewport
-import io.github.nanamochi.gsdem.render.gdx.CubeRenderer
+import io.github.nanamochi.gsdem.dem.demo.types.HEADER_SIZE
+import io.github.nanamochi.gsdem.dem.demo.types.parseDemoHeader
+import io.github.nanamochi.gsdem.gamedata.GameContent
+import io.github.nanamochi.gsdem.gamedata.formats.Bsp
+import io.github.nanamochi.gsdem.render.gdx.BspWorldRenderer
+import java.nio.file.Files
+import java.nio.file.Path
 
-/** First screen of the application. Displays the MVP cube and the Scene2D view. */
-class ViewerScreen : ScreenAdapter() {
-    private val stage = Stage(FitViewport(VIRTUAL_W, VIRTUAL_H))
-    private val skin = Skin(Gdx.files.internal("ui/uiskin.json"))
-    private val cubeRenderer = CubeRenderer()
+/** Renders the BSP map named by the demo header. */
+class ViewerScreen(install: Path, demo: Path) : ScreenAdapter() {
     private val background = Color(0.08f, 0.08f, 0.1f, 1f)
-
-    override fun show() {
-        val window = Window("gsdem", skin, "border")
-        window.defaults().pad(4f)
-        window.add("MVP: cube")
-        window.pack()
-        window.setPosition(
-            MathUtils.roundPositive(stage.width / 2f - window.width / 2f).toFloat(),
-            MathUtils.roundPositive(stage.height / 2f - window.height / 2f).toFloat(),
-        )
-        window.addAction(Actions.sequence(Actions.alpha(0f), Actions.fadeIn(1f)))
-        stage.addActor(window)
-
-        Gdx.input.setInputProcessor(stage)
-    }
+    private val renderer = openRenderer(install, demo)
 
     override fun render(delta: Float) {
         ScreenUtils.clear(background, true)
-        cubeRenderer.render(delta)
-        stage.act(Gdx.graphics.deltaTime)
-        stage.draw()
+        renderer.render()
     }
 
     override fun resize(width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
 
-        stage.viewport.update(width, height)
-        cubeRenderer.resize(width, height)
+        renderer.resize(width, height)
     }
 
     override fun dispose() {
-        stage.dispose()
-        skin.dispose()
-        cubeRenderer.dispose()
+        renderer.dispose()
     }
+}
 
-    companion object {
-        const val VIRTUAL_W = 1280f
-        const val VIRTUAL_H = 800f
-    }
+private fun openRenderer(install: Path, demo: Path): BspWorldRenderer {
+    val size = Files.size(demo)
+    val headerBytes = Files.newInputStream(demo).use { it.readNBytes(HEADER_SIZE) }
+    val header = parseDemoHeader(headerBytes, size.toInt())
+    val gameDirectory = header.gameDirectory.trim()
+    val mapName = header.mapName.trim()
+    require(gameDirectory.isNotEmpty()) { "demo header has no game directory" }
+    require(mapName.isNotEmpty()) { "demo header has no map name" }
+
+    val content = GameContent(install, gameDirectory)
+    val bsp = Bsp(content.read("maps/$mapName.bsp"))
+
+    return BspWorldRenderer(
+        bsp = bsp,
+        textures = bsp.loadTextures(content),
+        lightmaps = bsp.loadLightmaps(),
+    )
 }

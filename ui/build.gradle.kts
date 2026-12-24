@@ -1,31 +1,10 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.spotless)
-    application
-}
-
-application {
-    mainClass = "io.github.nanamochi.gsdem.ui.lwjgl3.Lwjgl3Launcher"
-    applicationDefaultJvmArgs +=
-        listOf(
-            "--enable-native-access=ALL-UNNAMED",
-            "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED",
-            "--sun-misc-unsafe-memory-access=deny",
-        )
 }
 
 sourceSets {
     main { resources.srcDir(rootProject.file("assets")) }
-}
-
-tasks.named<JavaExec>("run") {
-    workingDir = rootProject.file("assets")
-    jvmArgs =
-        listOf(
-            "--enable-native-access=ALL-UNNAMED",
-            "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED",
-            "--sun-misc-unsafe-memory-access=deny",
-        )
 }
 
 dependencies {

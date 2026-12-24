@@ -10,8 +10,8 @@ test:
 spotless:
     ./gradlew spotlessApply
 
-run:
-    ./gradlew :ui:run
+run *args:
+    ./gradlew :cli:run --args="{{args}}"
 
 cli:
     ./gradlew :cli:run
