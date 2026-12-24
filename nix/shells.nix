@@ -31,6 +31,7 @@
       devShells.default = pkgs.mkShell {
         packages = with pkgs; [
           jdk25
+          just
           nixfmt
         ];
 
@@ -38,9 +39,8 @@
         LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath runtimeLibs;
 
         shellHook = ''
-          echo "gsdem"
-          echo "  ./gradlew check"
-          echo "  ./gradlew :ui:run --args=\"--demo FILE --game DIR\""
+          echo "gsdem dev shell"
+          just --list
         '';
       };
     };
