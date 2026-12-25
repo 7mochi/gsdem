@@ -16,6 +16,8 @@ import io.github.nanamochi.gsdem.dem.protocol.Protocols
 import io.github.nanamochi.gsdem.simulation.state.Camera
 import io.github.nanamochi.gsdem.simulation.state.ClientState
 import io.github.nanamochi.gsdem.simulation.state.NetworkDecoder
+import io.github.nanamochi.gsdem.simulation.state.ScoreRow
+import io.github.nanamochi.gsdem.simulation.state.Status
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.io.bytestring.ByteString
@@ -110,6 +112,11 @@ class Simulation(bytes: ByteArray) {
             lightStyles = emptyMap(),
             entities = emptyList(),
             players = emptyList(),
+            status = Status(),
+            chat = emptyList(),
+            kills = emptyList(),
+            events = emptyList(),
+            scoreRows = emptyList(),
         )
 
     private fun reset() {
@@ -255,8 +262,30 @@ class Simulation(bytes: ByteArray) {
     private fun refreshState() {
         val entities = networkDecoder.latestSnapshot()?.entities ?: clientState.entities
         val players = networkDecoder.players
-        if (entities !== clientState.entities || players != clientState.players) {
-            clientState = clientState.copy(entities = entities, players = players)
+        val status = networkDecoder.status
+        val chat = networkDecoder.chat
+        val kills = networkDecoder.killFeed
+        val events = networkDecoder.gameEvents
+        val scoreRows: List<ScoreRow> = networkDecoder.scoreRows
+        if (
+            entities !== clientState.entities ||
+                players != clientState.players ||
+                status != clientState.status ||
+                chat != clientState.chat ||
+                kills != clientState.kills ||
+                events != clientState.events ||
+                scoreRows != clientState.scoreRows
+        ) {
+            clientState =
+                clientState.copy(
+                    entities = entities,
+                    players = players,
+                    status = status,
+                    chat = chat,
+                    kills = kills,
+                    events = events,
+                    scoreRows = scoreRows,
+                )
         }
     }
 }

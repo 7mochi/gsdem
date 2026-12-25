@@ -1,37 +1,52 @@
 package io.github.nanamochi.gsdem.simulation.state
 
+import com.badlogic.gdx.math.Vector3
 import io.github.nanamochi.gsdem.dem.binary.BinaryReader
+import io.github.nanamochi.gsdem.dem.message.LegacySvcClientData
 import io.github.nanamochi.gsdem.dem.message.LegacySvcDeltaPacketEntities
 import io.github.nanamochi.gsdem.dem.message.LegacySvcPacketEntities
+import io.github.nanamochi.gsdem.dem.message.LegacySvcResourceList
 import io.github.nanamochi.gsdem.dem.message.LegacySvcServerInfo
 import io.github.nanamochi.gsdem.dem.message.LegacySvcSpawnBaseline
 import io.github.nanamochi.gsdem.dem.message.LegacySvcUpdateFrags
 import io.github.nanamochi.gsdem.dem.message.LegacySvcUpdateName
+import io.github.nanamochi.gsdem.dem.message.SvcClientData
 import io.github.nanamochi.gsdem.dem.message.SvcDeltaDescription
 import io.github.nanamochi.gsdem.dem.message.SvcDeltaPacketEntities
+import io.github.nanamochi.gsdem.dem.message.SvcEvent
+import io.github.nanamochi.gsdem.dem.message.SvcEventReliable
 import io.github.nanamochi.gsdem.dem.message.SvcHltv
 import io.github.nanamochi.gsdem.dem.message.SvcNewUserMsg
 import io.github.nanamochi.gsdem.dem.message.SvcPacketEntities
+import io.github.nanamochi.gsdem.dem.message.SvcPrint
+import io.github.nanamochi.gsdem.dem.message.SvcResourceList
 import io.github.nanamochi.gsdem.dem.message.SvcServerInfo
 import io.github.nanamochi.gsdem.dem.message.SvcSpawnBaseline
 import io.github.nanamochi.gsdem.dem.message.SvcTime
 import io.github.nanamochi.gsdem.dem.message.SvcUpdateUserInfo
+import io.github.nanamochi.gsdem.dem.message.UserMessage
 import io.github.nanamochi.gsdem.dem.message.types.Delta
 import io.github.nanamochi.gsdem.dem.message.types.DeltaSchema
+import io.github.nanamochi.gsdem.dem.message.types.DeltaUpdate
 import io.github.nanamochi.gsdem.dem.message.types.DemoState
 import io.github.nanamochi.gsdem.dem.message.types.EntityPacket
 import io.github.nanamochi.gsdem.dem.message.types.EntityUpdate
+import io.github.nanamochi.gsdem.dem.message.types.EventEntry
 import io.github.nanamochi.gsdem.dem.message.types.LegacySchemaTable
 import io.github.nanamochi.gsdem.dem.message.types.ParsedMessage
+import io.github.nanamochi.gsdem.dem.message.types.Resource
+import io.github.nanamochi.gsdem.dem.message.types.ResourceType
 import io.github.nanamochi.gsdem.dem.message.types.UserMessageDef
 import io.github.nanamochi.gsdem.dem.message.types.metaSchema
 import io.github.nanamochi.gsdem.dem.protocol.Protocol
 import io.github.nanamochi.gsdem.dem.protocol.Protocols
 import java.util.TreeMap
+import kotlin.math.abs
 import kotlinx.io.bytestring.decodeToString
 
 private const val LEGACY_NETWORK_HEADER = 8
 private const val MAX_HISTORY = 256
+private const val MAX_FEED = 64
 
 /** Entity state after one network packet. */
 data class Snapshot(
@@ -49,7 +64,19 @@ class NetworkDecoder(private val protocol: Protocol) {
     private var baselines: Map<Int, Delta> = emptyMap()
     private var instanced: List<Delta> = emptyList()
     private val history = ArrayList<Snapshot>()
+    private val clientHistory = ArrayList<ClientEntry>()
     private val playerMap = TreeMap<Int, PlayerInfo>()
+    private val eventNames = HashMap<Int, String>()
+    private val chatLines = ArrayList<ChatMessage>()
+    private val kills = ArrayList<KillNotice>()
+    private val events = ArrayList<GameEvent>()
+    private val scores = TreeMap<Int, PlayerScore>()
+    private val teamScores = TreeMap<String, Pair<Int, Int>>()
+    private val spectators = HashSet<Int>()
+    private var teamPlay = false
+
+    var status: Status = Status()
+        private set
 
     var maxClients: Int = 0
         private set
@@ -68,6 +95,18 @@ class NetworkDecoder(private val protocol: Protocol) {
 
     val players: List<PlayerInfo>
         get() = playerMap.values.toList()
+
+    val chat: List<ChatMessage>
+        get() = chatLines.toList()
+
+    val killFeed: List<KillNotice>
+        get() = kills.toList()
+
+    val gameEvents: List<GameEvent>
+        get() = events.toList()
+
+    val scoreRows: List<ScoreRow>
+        get() = buildScoreRows()
 
     fun latestSnapshot(): Snapshot? = history.lastOrNull()
 
@@ -153,9 +192,18 @@ class NetworkDecoder(private val protocol: Protocol) {
                 val packet = message.packet ?: return
                 deltaEntities(sequence, packet)
             }
+            is SvcResourceList -> updateResourceList(message.resources)
+            is LegacySvcResourceList -> updateResourceList(message.resources)
+            is SvcEvent -> for (entry in message.entries) applyEvent(entry)
+            is SvcEventReliable ->
+                applyEvent(message.index, message.args, message.delay?.toFloat()?.div(100f))
+            is SvcPrint -> addChat(null, message.text.decodeToString())
+            is SvcClientData -> applyClientData(sequence, message)
+            is LegacySvcClientData -> applyLegacyClientData(message)
             is SvcUpdateUserInfo -> updateUserInfo(message)
             is LegacySvcUpdateName -> updateLegacyName(message)
             is LegacySvcUpdateFrags -> updateLegacyFrags(message)
+            is UserMessage -> applyUserMessage(message)
             else -> Unit
         }
     }
@@ -167,7 +215,17 @@ class NetworkDecoder(private val protocol: Protocol) {
         baselines = emptyMap()
         instanced = emptyList()
         history.clear()
+        clientHistory.clear()
         playerMap.clear()
+        eventNames.clear()
+        chatLines.clear()
+        kills.clear()
+        events.clear()
+        scores.clear()
+        teamScores.clear()
+        spectators.clear()
+        teamPlay = false
+        status = Status()
     }
 
     private fun applyBaseline(message: SvcSpawnBaseline) {
@@ -205,6 +263,12 @@ class NetworkDecoder(private val protocol: Protocol) {
                 nameBytes.decodeToString(),
                 bot,
                 previous?.frags ?: 0,
+                previous?.deaths ?: 0,
+                userinfoString(info, "team") ?: previous?.team,
+                previous?.teamNumber ?: 0,
+                userinfoString(info, "model") ?: previous?.model,
+                userinfoInt(info, "topcolor") ?: previous?.topColor,
+                userinfoInt(info, "bottomcolor") ?: previous?.bottomColor,
             )
     }
 
@@ -212,13 +276,8 @@ class NetworkDecoder(private val protocol: Protocol) {
         val slot = message.slot and 0x7F
         val previous = playerMap[slot]
         playerMap[slot] =
-            PlayerInfo(
-                slot,
-                previous?.userId ?: 0,
-                message.name.decodeToString(),
-                previous?.bot ?: false,
-                previous?.frags ?: 0,
-            )
+            previous?.copy(name = message.name.decodeToString())
+                ?: PlayerInfo(slot, 0, message.name.decodeToString(), false)
     }
 
     private fun updateLegacyFrags(message: LegacySvcUpdateFrags) {
@@ -228,6 +287,348 @@ class NetworkDecoder(private val protocol: Protocol) {
                 ?: PlayerInfo(message.slot, 0, "", false, message.frags)
         playerMap[message.slot] = player
     }
+
+    private fun applyClientData(sequence: Long, message: SvcClientData) {
+        val update = message.client ?: return
+        val schema =
+            schema("clientdata_t") ?: throw IllegalArgumentException("missing clientdata_t schema")
+        val from = message.deltaFrom
+        val base =
+            if (from != null) {
+                clientHistory.lastOrNull { (it.sequence and 0xFFL) == (from.toLong() and 0xFFL) }
+            } else {
+                null
+            }
+        val client = (base?.client ?: Delta()).applyUpdate(schema, update)
+        val weapons = (base?.weapons ?: List(64) { null }).toMutableList()
+        if (message.weapons.isNotEmpty()) {
+            val weaponSchema =
+                schema("weapon_data_t")
+                    ?: throw IllegalArgumentException("missing weapon_data_t schema")
+            for ([slot, delta] in message.weapons) {
+                if (slot !in weapons.indices) {
+                    throw IllegalArgumentException("weapon slot $slot out of range")
+                }
+                weapons[slot] = (weapons[slot] ?: Delta()).applyUpdate(weaponSchema, delta)
+            }
+        }
+        if (clientHistory.size == MAX_HISTORY) clientHistory.removeAt(0)
+        clientHistory.add(ClientEntry(sequence, client, weapons.toList()))
+
+        status =
+            status.copy(
+                health = clientValue(client, schema, "health")?.toInt() ?: status.health,
+                weapons = clientValue(client, schema, "weapons") ?: status.weapons,
+                weaponId = clientValue(client, schema, "m_iId")?.toInt() ?: status.weaponId,
+                viewModel = clientValue(client, schema, "viewmodel")?.toInt() ?: status.viewModel,
+                ammo =
+                    Ammo(
+                        shells =
+                            clientValue(client, schema, "ammo_shells")?.toInt()
+                                ?: status.ammo.shells,
+                        bullets =
+                            clientValue(client, schema, "ammo_nails")?.toInt()
+                                ?: status.ammo.bullets,
+                        cells =
+                            clientValue(client, schema, "ammo_cells")?.toInt() ?: status.ammo.cells,
+                        rockets =
+                            clientValue(client, schema, "ammo_rockets")?.toInt()
+                                ?: status.ammo.rockets,
+                    ),
+            )
+    }
+
+    private fun applyLegacyClientData(message: LegacySvcClientData) {
+        val [_, _, _, _, weapons, viewmodel, health] = message.state ?: return
+        status =
+            status.copy(
+                health = health,
+                weapons = weapons ?: status.weapons,
+                viewModel = viewmodel,
+            )
+    }
+
+    private fun applyUserMessage(message: UserMessage) {
+        val name = userMessages.getOrNull(message.id)?.nameLossy() ?: return
+        val body = message.data.toByteArray()
+        val time = Float.fromBits(timeBits)
+        when (name) {
+            "Health" -> {
+                if (body.isNotEmpty()) {
+                    status = status.copy(health = body[0].toInt() and 0xFF)
+                }
+            }
+            "Battery" -> {
+                if (body.size >= 2) {
+                    status = status.copy(armor = shortAt(body, 0))
+                }
+            }
+            "ScoreInfo" -> applyScoreInfo(body)
+            "TeamInfo" -> applyTeamInfo(body)
+            "WeaponList" -> applyWeaponList(body)
+            "CurWeapon" -> applyCurWeapon(body)
+            "AmmoX" -> applyAmmoX(body)
+            "TeamScore" -> applyTeamScore(body)
+            "Spectator" -> applySpectator(body)
+            "GameMode" -> applyGameMode(body)
+            "DeathMsg" -> applyDeathMsg(time, body)
+            "SayText" -> applySayText(time, body)
+            else -> Unit
+        }
+    }
+
+    private fun applyScoreInfo(body: ByteArray) {
+        if (body.size < 5) return
+        val entity = body[0].toInt() and 0xFF
+        if (entity == 0) return
+        val slot = entity - 1
+        val frags = shortAt(body, 1)
+        val deaths = shortAt(body, 3)
+        val teamNumber =
+            if (body.size >= 9) {
+                shortAt(body, 7).coerceIn(0, 255)
+            } else {
+                scores[slot]?.teamNumber ?: 0
+            }
+        scores[slot] = PlayerScore(frags, deaths, teamNumber)
+        val previous = playerMap[slot]
+        playerMap[slot] =
+            previous?.copy(frags = frags, deaths = deaths, teamNumber = teamNumber)
+                ?: PlayerInfo(slot, 0, "", false, frags, deaths, teamNumber = teamNumber)
+    }
+
+    private fun applyTeamScore(body: ByteArray) {
+        val end = body.indexOf(0)
+        if (end < 0 || body.size < end + 5) return
+        val name = body.decodeToString(0, end).lowercase()
+        teamScores[name] = shortAt(body, end + 1) to shortAt(body, end + 3)
+    }
+
+    private fun applySpectator(body: ByteArray) {
+        if (body.size < 2) return
+        val entity = body[0].toInt() and 0xFF
+        if (entity == 0) return
+        val slot = entity - 1
+        if (body[1].toInt() != 0) spectators.add(slot) else spectators.remove(slot)
+    }
+
+    private fun applyGameMode(body: ByteArray) {
+        if (body.isEmpty()) return
+        teamPlay = body[0].toInt() != 0
+    }
+
+    private fun buildScoreRows(): List<ScoreRow> {
+        val present = ArrayList<Pair<PlayerInfo, PlayerScore>>()
+        for ([slot, score] in scores) {
+            val player = playerMap[slot] ?: continue
+            if (player.name.isEmpty()) continue
+            present.add(player to score)
+        }
+        val rows = ArrayList<Pair<String, PlayerScore>>()
+        if (teamPlay) {
+            val sides = ArrayList<Pair<String, PlayerScore>>()
+            for ([player, score] in present) {
+                val team = player.team?.takeIf { it.isNotEmpty() } ?: continue
+                val at = sides.indexOfFirst { [name, _] -> name.equals(team, ignoreCase = true) }
+                if (at >= 0) {
+                    val [name, sum] = sides[at]
+                    sides[at] =
+                        name to
+                            PlayerScore(
+                                frags = sum.frags + score.frags,
+                                deaths = sum.deaths + score.deaths,
+                                teamNumber = sum.teamNumber,
+                            )
+                } else {
+                    sides.add(team to score)
+                }
+            }
+            for ([name, score] in sides) {
+                val finalScore =
+                    teamScores[name.lowercase()]?.let { [frags, deaths] ->
+                        PlayerScore(frags, deaths, score.teamNumber)
+                    } ?: score
+                rows.add(name to finalScore)
+            }
+        } else {
+            for ([player, score] in present) {
+                if (player.slot !in spectators) rows.add(player.name to score)
+            }
+        }
+        return rows
+            .sortedWith(
+                compareByDescending<Pair<String, PlayerScore>> { [_, score] -> score.frags }
+                    .thenBy { [_, score] -> score.deaths }
+            )
+            .map { [name, score] -> ScoreRow(name, score.frags, score.teamNumber) }
+    }
+
+    private fun applyTeamInfo(body: ByteArray) {
+        if (body.size < 2) return
+        val entity = body[0].toInt() and 0xFF
+        if (entity == 0) return
+        val slot = entity - 1
+        val teamBytes = body.copyOfRange(1, body.size)
+        val end = teamBytes.indexOf(0)
+        val team = String(teamBytes, 0, if (end >= 0) end else teamBytes.size, Charsets.ISO_8859_1)
+        val previous = playerMap[slot]
+        playerMap[slot] = previous?.copy(team = team) ?: PlayerInfo(slot, 0, "", false, team = team)
+    }
+
+    private fun updateResourceList(resources: List<Resource>) {
+        for ([type, name, index, _, _, _, _] in resources) {
+            if (type != ResourceType.EventScript) continue
+            eventNames[index] = name.decodeToString()
+        }
+    }
+
+    private fun applyEvent(entry: EventEntry) {
+        applyEvent(entry.index, entry.args, entry.fireTime?.toFloat()?.div(100f))
+    }
+
+    private fun applyEvent(
+        index: Int,
+        update: DeltaUpdate?,
+        delay: Float?,
+    ) {
+        val schema = schema("event_t")
+        val args =
+            if (schema != null && update != null) {
+                eventArgs(Delta().applyUpdate(schema, update), schema)
+            } else {
+                EventArgs()
+            }
+        addEvent(
+            GameEvent(
+                Float.fromBits(timeBits),
+                index,
+                eventNames[index],
+                args,
+                delay,
+            )
+        )
+    }
+
+    private fun eventArgs(state: Delta, schema: DeltaSchema): EventArgs {
+        fun int(name: String): Int = state.value(schema, name)?.asI64()?.toInt() ?: 0
+        fun float(name: String): Float = state.value(schema, name)?.asF64()?.toFloat() ?: 0f
+        return EventArgs(
+            entity = int("entindex"),
+            origin = Vector3(float("origin[0]"), float("origin[1]"), float("origin[2]")),
+            angles = Vector3(float("angles[0]"), float("angles[1]"), float("angles[2]")),
+            ducking = int("ducking"),
+            fparam1 = float("fparam1"),
+            fparam2 = float("fparam2"),
+            iparam1 = int("iparam1"),
+            iparam2 = int("iparam2"),
+            bparam1 = int("bparam1"),
+            bparam2 = int("bparam2"),
+        )
+    }
+
+    private fun applyWeaponList(body: ByteArray) {
+        val end = body.indexOf(0)
+        if (end < 0) return
+        val rest = body.copyOfRange(end + 1, body.size)
+        if (rest.size < 7) return
+        val entry =
+            WeaponListEntry(
+                name = body.decodeToString(0, end),
+                ammoType = rest[0].toInt(),
+                ammo2Type = rest[2].toInt(),
+                maxAmmo = rest[1].toInt() and 0xFF,
+                maxAmmo2 = rest[3].toInt() and 0xFF,
+                slot = rest[4].toInt() and 0xFF,
+                position = rest[5].toInt() and 0xFF,
+                flags = if (rest.size > 7) rest[7].toInt() and 0xFF else 0,
+            )
+        val id = rest[6].toInt() and 0xFF
+        status = status.copy(weaponList = status.weaponList + (id to entry))
+    }
+
+    private fun applyCurWeapon(body: ByteArray) {
+        if (body.size < 3) return
+        val active = body[0].toInt() and 0xFF
+        val id = body[1].toInt()
+        val rawClip = body[2].toInt()
+        if (id < 1) {
+            status = status.copy(weaponId = 0, weapon = null, clip = null)
+            return
+        }
+        val clip =
+            if (rawClip < -1) {
+                if (rawClip == Byte.MIN_VALUE.toInt()) 127 else abs(rawClip)
+            } else {
+                rawClip
+            }
+        if (active == 0) return
+        status =
+            status.copy(
+                weaponId = id,
+                weapon = status.weaponList[id]?.name,
+                clip = clip,
+            )
+    }
+
+    private fun applyAmmoX(body: ByteArray) {
+        if (body.size < 2) return
+        val kind = body[0].toInt() and 0xFF
+        val count = abs(body[1].toInt())
+        status = status.copy(ammoByType = status.ammoByType + (kind to count))
+    }
+
+    private fun applyDeathMsg(time: Float, body: ByteArray) {
+        if (body.size < 2) return
+        val killerEntity = body[0].toInt() and 0xFF
+        val victimEntity = body[1].toInt() and 0xFF
+        val rest = body.copyOfRange(2, body.size)
+        val end = rest.indexOf(0)
+        val weapon = rest.decodeToString(0, if (end >= 0) end else rest.size)
+        val suicide = killerEntity == 0 || killerEntity == victimEntity
+        addKill(
+            KillNotice(
+                time = time,
+                killer = if (suicide) null else playerForEntity(killerEntity),
+                victim = playerForEntity(victimEntity),
+                weapon = weapon,
+                teamKill = weapon == "teammate",
+                suicide = suicide,
+            )
+        )
+    }
+
+    private fun applySayText(time: Float, body: ByteArray) {
+        if (body.isEmpty()) return
+        val entity = body[0].toInt() and 0xFF
+        val rest = body.copyOfRange(1, body.size)
+        val end = rest.indexOf(0)
+        val line = rest.decodeToString(0, if (end >= 0) end else rest.size)
+        val named = rest.isNotEmpty() && rest[0] == 2.toByte()
+        val text = cleanText(line)
+        addChat(if (named) playerForEntity(entity) else null, text, time)
+    }
+
+    private fun addChat(sender: PlayerInfo?, text: String, time: Float = Float.fromBits(timeBits)) {
+        if (text.isEmpty()) return
+        addBounded(chatLines, ChatMessage(time, sender, text))
+    }
+
+    private fun addKill(kill: KillNotice) {
+        addBounded(kills, kill)
+    }
+
+    private fun addEvent(event: GameEvent) {
+        addBounded(events, event)
+    }
+
+    private fun playerForEntity(entity: Int): PlayerInfo? =
+        if (entity <= 0) null else playerMap[entity - 1]
+
+    private fun cleanText(text: String): String =
+        text.trimStart { it.code <= 0x1F || it.code == 0x7F }.trimEnd { it.isWhitespace() }
+
+    private fun clientValue(client: Delta, schema: DeltaSchema, name: String): Long? =
+        client.value(schema, name)?.asI64()
 
     private fun fullEntities(sequence: Long, packet: EntityPacket) {
         val out = ArrayList<EntityState>(packet.updates.size)
@@ -367,6 +768,34 @@ class NetworkDecoder(private val protocol: Protocol) {
         history.add(Snapshot(sequence, timeBits, entities.toList(), inferred))
     }
 }
+
+private fun <T> addBounded(list: ArrayList<T>, value: T) {
+    if (list.size == MAX_FEED) list.removeAt(0)
+    list.add(value)
+}
+
+private data class PlayerScore(
+    val frags: Int,
+    val deaths: Int,
+    val teamNumber: Int,
+)
+
+private data class ClientEntry(
+    val sequence: Long,
+    val client: Delta,
+    val weapons: List<Delta?>,
+)
+
+private fun userinfoString(info: ByteArray, key: String): String? =
+    userinfoValue(info, key.encodeToByteArray())?.decodeToString()?.takeIf { it.isNotEmpty() }
+
+private fun userinfoInt(info: ByteArray, key: String): Int? =
+    userinfoValue(info, key.encodeToByteArray())?.decodeToString()?.trim()?.toIntOrNull()
+
+private fun shortAt(bytes: ByteArray, offset: Int): Int =
+    ((bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8))
+        .toShort()
+        .toInt()
 
 private fun userinfoValue(info: ByteArray, key: ByteArray): ByteArray? {
     var index = 0
