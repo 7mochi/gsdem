@@ -14,7 +14,7 @@ include(
     ":cli",
     ":dem",
     ":gamedata",
-    ":playback",
     ":render",
+    ":simulation",
     ":ui",
 )

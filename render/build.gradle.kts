@@ -7,7 +7,7 @@ dependencies {
     api(libs.gdx)
     api(projects.dem)
     api(projects.gamedata)
-    api(projects.playback)
+    api(projects.simulation)
 
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.kotlin.test.junit5)

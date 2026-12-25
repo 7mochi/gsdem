@@ -5,7 +5,6 @@ plugins {
 
 dependencies {
     api(projects.dem)
-    api(projects.gamedata)
 
     implementation(libs.kotlinx.coroutines.core)
 

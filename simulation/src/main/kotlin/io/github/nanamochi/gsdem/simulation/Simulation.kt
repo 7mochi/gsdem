@@ -1,0 +1,243 @@
+package io.github.nanamochi.gsdem.simulation
+
+import com.badlogic.gdx.math.Vector3
+import io.github.nanamochi.gsdem.dem.demo.DemoReader
+import io.github.nanamochi.gsdem.dem.demo.types.ClientData
+import io.github.nanamochi.gsdem.dem.demo.types.Header
+import io.github.nanamochi.gsdem.dem.demo.types.LegacyNetwork
+import io.github.nanamochi.gsdem.dem.demo.types.LegacyRefParams
+import io.github.nanamochi.gsdem.dem.demo.types.NetworkMessage
+import io.github.nanamochi.gsdem.dem.message.LegacySvcServerInfo
+import io.github.nanamochi.gsdem.dem.message.SvcLightStyle
+import io.github.nanamochi.gsdem.dem.message.SvcServerInfo
+import io.github.nanamochi.gsdem.dem.message.SvcSetView
+import io.github.nanamochi.gsdem.dem.message.types.ParsedMessage
+import io.github.nanamochi.gsdem.dem.protocol.Protocols
+import java.nio.file.Files
+import java.nio.file.Path
+import kotlinx.io.bytestring.ByteString
+import kotlinx.io.bytestring.decodeToString
+
+private const val DEFAULT_FOV = 90f
+
+/** Last applied group, session number and simulation time. */
+data class Position(val group: Long, val segment: Int, val time: Double)
+
+/** Sequential simulation of one demo. Moving back restarts from the first group. */
+class Simulation(bytes: ByteArray) {
+    constructor(path: Path) : this(Files.readAllBytes(path))
+
+    private val reader = DemoReader(bytes)
+    private val protocol =
+        Protocols.select(reader.header.demoProtocol, reader.header.networkProtocol)
+    private var groupReader = GroupReader(reader)
+    private var decoder = Decoder(protocol)
+    private var next: Group? = null
+    private var positionState: Position? = null
+    private var reached = 0.0
+    private var exhausted = false
+    private var stoppedState: SimulationException? = null
+    private var legacySimOrigin = Vector3.Zero.cpy()
+    private var legacyViewHeight = 0f
+    private var legacyPunchAngle = Vector3.Zero.cpy()
+    private var clientState = initialState()
+
+    val header: Header
+        get() = reader.header
+
+    val position: Position?
+        get() = positionState
+
+    /** Time of the latest applied group in seconds. */
+    val reach: Double
+        get() = reached
+
+    val state: ClientState
+        get() = clientState
+
+    /** Error that stopped the simulation, or null while it can continue. */
+    val stopped: SimulationException?
+        get() = stoppedState
+
+    val serverTime: Float
+        get() = Float.fromBits(decoder.timeBits)
+
+    val atEnd: Boolean
+        get() = exhausted
+
+    /** Applies the next group. Returns false at the end or after an error. */
+    fun step(): Boolean {
+        if (stoppedState != null) return false
+        return applyNext()
+    }
+
+    /** Applies every group up to [time] seconds. A lower time restarts from the first group. */
+    fun advanceTo(seconds: Double) {
+        val target = seconds.coerceAtLeast(0.0)
+        if (target < reached) reset()
+        while (true) {
+            val group = peek() ?: break
+            if (group.time > target) break
+            applyNext()
+            if (stoppedState != null) break
+        }
+    }
+
+    /** Applies groups up to [group], or until the demo ends. */
+    fun seekGroup(group: Long) {
+        if ((positionState?.group ?: -1L) > group) reset()
+        while (true) {
+            val current = positionState
+            if (current != null && current.group >= group) break
+            if (!step()) break
+        }
+    }
+
+    private fun initialState(map: String? = reader.header.mapName): ClientState =
+        ClientState(
+            map = map,
+            camera =
+                Camera(
+                    origin = Vector3.Zero.cpy(),
+                    angles = Vector3.Zero.cpy(),
+                    aim = Vector3.Zero.cpy(),
+                    fov = DEFAULT_FOV,
+                ),
+            viewEntity = 0,
+            lightStyles = emptyMap(),
+        )
+
+    private fun reset() {
+        groupReader = GroupReader(reader)
+        decoder = Decoder(protocol)
+        next = null
+        positionState = null
+        reached = 0.0
+        exhausted = false
+        stoppedState = null
+        legacySimOrigin = Vector3.Zero.cpy()
+        legacyViewHeight = 0f
+        legacyPunchAngle = Vector3.Zero.cpy()
+        clientState = initialState()
+    }
+
+    private fun peek(): Group? {
+        if (next == null && !exhausted && stoppedState == null) {
+            try {
+                val group = groupReader.nextGroup()
+                if (group != null) {
+                    next = group
+                } else {
+                    exhausted = true
+                }
+            } catch (cause: Exception) {
+                stoppedState = SimulationException(cause.message ?: cause.toString(), cause)
+            }
+        }
+        return next
+    }
+
+    private fun applyNext(): Boolean {
+        val group = peek() ?: return false
+        next = null
+        applyGroup(group)
+        return true
+    }
+
+    private fun applyGroup(group: Group) {
+        for (record in group.records) {
+            try {
+                dispatch(record)
+            } catch (cause: Exception) {
+                stoppedState = SimulationException(cause.message ?: cause.toString(), cause)
+                break
+            }
+        }
+        positionState = Position(group.number, decoder.segment, group.time)
+        if (group.time > reached) reached = group.time
+    }
+
+    private fun dispatch(record: Record) {
+        when (val body = record.body) {
+            is NetworkMessage -> {
+                decoder.networkFrame(body.message.toByteArray(), ::onMessage)
+                val origin = body.viewOrg()
+                val angles = body.viewAngles()
+                val aim = body.clViewAngles()
+                updateCamera(clientState.camera.copy(origin = origin, angles = angles, aim = aim))
+            }
+            is LegacyNetwork -> {
+                decoder.legacyNetworkFrame(body.message.toByteArray(), ::onMessage)
+                legacySimOrigin = body.viewOrigin.cpy()
+                val origin =
+                    Vector3(
+                        body.viewOrigin.x,
+                        body.viewOrigin.y,
+                        body.viewOrigin.z + legacyViewHeight,
+                    )
+                val angles = body.viewAngles.cpy().add(legacyPunchAngle)
+                updateCamera(
+                    clientState.camera.copy(
+                        origin = origin,
+                        angles = angles,
+                        aim = body.viewAngles.cpy(),
+                    )
+                )
+            }
+            is ClientData -> {
+                if (clientState.camera.fov != body.fov) {
+                    updateCamera(clientState.camera.copy(fov = body.fov))
+                }
+            }
+            is LegacyRefParams -> {
+                legacyViewHeight = body.viewHeight()
+                legacyPunchAngle = body.punchAngle()
+                val viewAngles = body.viewAngles()
+                val origin =
+                    Vector3(
+                        legacySimOrigin.x,
+                        legacySimOrigin.y,
+                        legacySimOrigin.z + legacyViewHeight,
+                    )
+                val angles = viewAngles.cpy().add(legacyPunchAngle)
+                val fov = body.fov() ?: clientState.camera.fov
+                updateCamera(
+                    clientState.camera.copy(
+                        origin = origin,
+                        angles = angles,
+                        aim = viewAngles,
+                        fov = fov,
+                    )
+                )
+            }
+            else -> Unit
+        }
+    }
+
+    private fun onMessage(parsed: ParsedMessage) {
+        when (val message = parsed.message) {
+            is SvcServerInfo -> updateMap(message.mapName)
+            is LegacySvcServerInfo -> updateMap(message.mapName)
+            is SvcLightStyle -> {
+                val styles = LinkedHashMap(clientState.lightStyles)
+                styles[message.index] = message.style.toByteArray().copyOf()
+                clientState = clientState.copy(lightStyles = styles)
+            }
+            is SvcSetView -> clientState = clientState.copy(viewEntity = message.entity)
+            else -> Unit
+        }
+    }
+
+    private fun updateMap(value: ByteString) {
+        clientState = initialState(value.decodeToString())
+        legacySimOrigin = Vector3.Zero.cpy()
+        legacyViewHeight = 0f
+        legacyPunchAngle = Vector3.Zero.cpy()
+    }
+
+    private fun updateCamera(camera: Camera) {
+        if (camera != clientState.camera) {
+            clientState = clientState.copy(camera = camera)
+        }
+    }
+}

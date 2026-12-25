@@ -16,7 +16,7 @@ dependencies {
     implementation(projects.audio)
     implementation(projects.dem)
     implementation(projects.gamedata)
-    implementation(projects.playback)
+    implementation(projects.simulation)
     implementation(projects.render)
 
     runtimeOnly(
