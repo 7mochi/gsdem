@@ -2,7 +2,7 @@ package io.github.nanamochi.gsdem.simulation
 
 import com.badlogic.gdx.math.Vector3
 
-/** Recorded view at one moment. */
+/** Camera position, angles and field of view at one moment. */
 data class Camera(
     val origin: Vector3,
     val angles: Vector3,

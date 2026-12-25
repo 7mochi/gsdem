@@ -1,24 +1,40 @@
 package io.github.nanamochi.gsdem.ui.screen
 
+import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.ScreenAdapter
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.utils.ScreenUtils
-import io.github.nanamochi.gsdem.dem.demo.types.HEADER_SIZE
-import io.github.nanamochi.gsdem.dem.demo.types.parseDemoHeader
+import io.github.nanamochi.gsdem.dem.demo.types.Header
 import io.github.nanamochi.gsdem.gamedata.GameContent
 import io.github.nanamochi.gsdem.gamedata.formats.Bsp
 import io.github.nanamochi.gsdem.render.gdx.BspWorldRenderer
-import java.nio.file.Files
+import io.github.nanamochi.gsdem.simulation.Simulation
 import java.nio.file.Path
 
-/** Renders the BSP map named by the demo header. */
+/** Displays the demo map as the simulation advances. */
 class ViewerScreen(install: Path, demo: Path) : ScreenAdapter() {
     private val background = Color(0.08f, 0.08f, 0.1f, 1f)
-    private val renderer = openRenderer(install, demo)
+    private val simulation = Simulation(demo)
+    private val renderer = openRenderer(install, simulation.header)
+    private var elapsed = 0.0
+    private var reportedStop = false
+
+    init {
+        simulation.advanceTo(0.0)
+    }
 
     override fun render(delta: Float) {
+        elapsed += delta
+        if (!simulation.atEnd) simulation.advanceTo(elapsed)
+        val stopped = simulation.stopped
+        if (stopped != null && !reportedStop) {
+            Gdx.app.error("gsdem", "Simulation stopped: ${stopped.message}", stopped)
+            reportedStop = true
+        }
+
         ScreenUtils.clear(background, true)
-        renderer.render()
+        val camera = simulation.state.camera
+        renderer.render(camera.origin, camera.angles, camera.fov)
     }
 
     override fun resize(width: Int, height: Int) {
@@ -32,10 +48,7 @@ class ViewerScreen(install: Path, demo: Path) : ScreenAdapter() {
     }
 }
 
-private fun openRenderer(install: Path, demo: Path): BspWorldRenderer {
-    val size = Files.size(demo)
-    val headerBytes = Files.newInputStream(demo).use { it.readNBytes(HEADER_SIZE) }
-    val header = parseDemoHeader(headerBytes, size.toInt())
+private fun openRenderer(install: Path, header: Header): BspWorldRenderer {
     val gameDirectory = header.gameDirectory.trim()
     val mapName = header.mapName.trim()
     require(gameDirectory.isNotEmpty()) { "demo header has no game directory" }

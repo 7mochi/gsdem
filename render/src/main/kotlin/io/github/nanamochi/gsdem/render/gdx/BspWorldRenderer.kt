@@ -17,7 +17,6 @@ import io.github.nanamochi.gsdem.gamedata.formats.Bsp
 private const val VERTEX_FLOATS = 7
 private const val ATLAS_WIDTH = 2048
 private const val LUXEL = 16f
-private const val EYE_HEIGHT = 17f
 private const val BSP_WORLD_VERTEX_SHADER = "shaders/bsp_world_batch.vert"
 private const val BSP_WORLD_FRAGMENT_SHADER = "shaders/bsp_world_batch.frag"
 
@@ -92,11 +91,10 @@ class BspWorldRenderer(
                 placements = placements,
                 atlasHeight = height,
             )
-
-        placeCamera(bsp)
     }
 
-    fun render() {
+    fun render(origin: Vector3, angles: Vector3, fov: Float) {
+        applyCamera(origin, angles, fov)
         val gl = Gdx.gl
         gl.glEnable(GL20.GL_DEPTH_TEST)
         gl.glDepthFunc(GL20.GL_LEQUAL)
@@ -132,34 +130,23 @@ class BspWorldRenderer(
         shaderProgram.dispose()
     }
 
-    private fun placeCamera(bsp: Bsp) {
-        val spawn =
-            bsp.entities.firstOrNull { it.properties["classname"] == "info_player_deathmatch" }
-                ?: bsp.entities.firstOrNull { it.properties["classname"] == "info_player_start" }
-        val origin = spawn?.let(::entityOrigin)
-        if (origin != null) {
-            val yaw = entityYaw(spawn)
-            val eye = origin.cpy().add(0f, 0f, EYE_HEIGHT)
-            camera.position.set(eye)
-            camera.lookAt(
-                eye.x + MathUtils.cosDeg(yaw),
-                eye.y + MathUtils.sinDeg(yaw),
-                eye.z,
-            )
-            camera.update()
+    private fun applyCamera(origin: Vector3, angles: Vector3, fov: Float) {
+        val pitch = angles.x * MathUtils.degreesToRadians
+        val yaw = angles.y * MathUtils.degreesToRadians
+        val roll = angles.z * MathUtils.degreesToRadians
 
-            return
-        }
+        val sp = MathUtils.sin(pitch)
+        val cp = MathUtils.cos(pitch)
+        val sy = MathUtils.sin(yaw)
+        val cy = MathUtils.cos(yaw)
+        val sr = MathUtils.sin(roll)
+        val cr = MathUtils.cos(roll)
 
-        val model = bsp.models.firstOrNull()
-        if (model != null) {
-            val center = model.minimum.cpy().add(model.maximum).scl(0.5f)
-            camera.position.set(center.x, center.y, model.maximum.z + 64f)
-            camera.lookAt(center)
-        } else {
-            camera.position.set(0f, 0f, 64f)
-            camera.lookAt(0f, 0f, 0f)
-        }
+        camera.position.set(origin)
+        camera.direction.set(cp * cy, cp * sy, -sp)
+        camera.up.set(cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp)
+
+        if (fov > 0f) camera.fieldOfView = fov.coerceIn(1f, 179f)
         camera.update()
     }
 }
@@ -375,25 +362,6 @@ private fun facePoints(bsp: Bsp, face: Bsp.Face): List<Vector3>? {
     }
 
     return points
-}
-
-private fun entityOrigin(entity: Bsp.Entity): Vector3? {
-    val parts = entity.properties["origin"]?.trim()?.split(Regex("\\s+")) ?: return null
-    if (parts.size < 3) return null
-
-    val x = parts[0].toFloatOrNull() ?: return null
-    val y = parts[1].toFloatOrNull() ?: return null
-    val z = parts[2].toFloatOrNull() ?: return null
-
-    return Vector3(x, y, z)
-}
-
-private fun entityYaw(entity: Bsp.Entity): Float {
-    val angles = entity.properties["angles"]?.trim()?.split(Regex("\\s+"))
-
-    return angles?.getOrNull(1)?.toFloatOrNull()
-        ?: entity.properties["angle"]?.trim()?.toFloatOrNull()
-        ?: 0f
 }
 
 private fun createTexture(width: Int, height: Int, rgba: ByteArray): Texture {
