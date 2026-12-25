@@ -13,6 +13,9 @@ import io.github.nanamochi.gsdem.dem.message.SvcServerInfo
 import io.github.nanamochi.gsdem.dem.message.SvcSetView
 import io.github.nanamochi.gsdem.dem.message.types.ParsedMessage
 import io.github.nanamochi.gsdem.dem.protocol.Protocols
+import io.github.nanamochi.gsdem.simulation.state.Camera
+import io.github.nanamochi.gsdem.simulation.state.ClientState
+import io.github.nanamochi.gsdem.simulation.state.NetworkDecoder
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.io.bytestring.ByteString
@@ -30,9 +33,9 @@ class Simulation(bytes: ByteArray) {
     private val reader = DemoReader(bytes)
     private val protocol =
         Protocols.select(reader.header.demoProtocol, reader.header.networkProtocol)
-    private var groupReader = GroupReader(reader)
-    private var decoder = Decoder(protocol)
-    private var next: Group? = null
+    private var frameReader = FrameReader(reader)
+    private var networkDecoder = NetworkDecoder(protocol)
+    private var next: FrameGroup? = null
     private var positionState: Position? = null
     private var reached = 0.0
     private var exhausted = false
@@ -60,7 +63,7 @@ class Simulation(bytes: ByteArray) {
         get() = stoppedState
 
     val serverTime: Float
-        get() = Float.fromBits(decoder.timeBits)
+        get() = Float.fromBits(networkDecoder.timeBits)
 
     val atEnd: Boolean
         get() = exhausted
@@ -71,7 +74,7 @@ class Simulation(bytes: ByteArray) {
         return applyNext()
     }
 
-    /** Applies every group up to [time] seconds. A lower time restarts from the first group. */
+    /** Applies every group up to [seconds]. A lower value restarts from the first group. */
     fun advanceTo(seconds: Double) {
         val target = seconds.coerceAtLeast(0.0)
         if (target < reached) reset()
@@ -105,11 +108,13 @@ class Simulation(bytes: ByteArray) {
                 ),
             viewEntity = 0,
             lightStyles = emptyMap(),
+            entities = emptyList(),
+            players = emptyList(),
         )
 
     private fun reset() {
-        groupReader = GroupReader(reader)
-        decoder = Decoder(protocol)
+        frameReader = FrameReader(reader)
+        networkDecoder = NetworkDecoder(protocol)
         next = null
         positionState = null
         reached = 0.0
@@ -121,10 +126,10 @@ class Simulation(bytes: ByteArray) {
         clientState = initialState()
     }
 
-    private fun peek(): Group? {
+    private fun peek(): FrameGroup? {
         if (next == null && !exhausted && stoppedState == null) {
             try {
-                val group = groupReader.nextGroup()
+                val group = frameReader.nextGroup()
                 if (group != null) {
                     next = group
                 } else {
@@ -144,7 +149,7 @@ class Simulation(bytes: ByteArray) {
         return true
     }
 
-    private fun applyGroup(group: Group) {
+    private fun applyGroup(group: FrameGroup) {
         for (record in group.records) {
             try {
                 dispatch(record)
@@ -153,21 +158,27 @@ class Simulation(bytes: ByteArray) {
                 break
             }
         }
-        positionState = Position(group.number, decoder.segment, group.time)
+        positionState = Position(group.number, networkDecoder.segment, group.time)
         if (group.time > reached) reached = group.time
     }
 
     private fun dispatch(record: Record) {
         when (val body = record.body) {
             is NetworkMessage -> {
-                decoder.networkFrame(body.message.toByteArray(), ::onMessage)
+                networkDecoder.networkFrame(
+                    body.sequence[0].toLong() and 0xFFFF_FFFFL,
+                    body.message.toByteArray(),
+                    ::onMessage,
+                )
+                refreshState()
                 val origin = body.viewOrg()
                 val angles = body.viewAngles()
                 val aim = body.clViewAngles()
                 updateCamera(clientState.camera.copy(origin = origin, angles = angles, aim = aim))
             }
             is LegacyNetwork -> {
-                decoder.legacyNetworkFrame(body.message.toByteArray(), ::onMessage)
+                networkDecoder.legacyNetworkFrame(body.message.toByteArray(), ::onMessage)
+                refreshState()
                 legacySimOrigin = body.viewOrigin.cpy()
                 val origin =
                     Vector3(
@@ -238,6 +249,14 @@ class Simulation(bytes: ByteArray) {
     private fun updateCamera(camera: Camera) {
         if (camera != clientState.camera) {
             clientState = clientState.copy(camera = camera)
+        }
+    }
+
+    private fun refreshState() {
+        val entities = networkDecoder.latestSnapshot()?.entities ?: clientState.entities
+        val players = networkDecoder.players
+        if (entities !== clientState.entities || players != clientState.players) {
+            clientState = clientState.copy(entities = entities, players = players)
         }
     }
 }

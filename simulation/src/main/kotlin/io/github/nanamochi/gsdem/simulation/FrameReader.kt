@@ -27,7 +27,7 @@ data class FrameLocation(
 data class Record(val location: FrameLocation, val body: FrameData)
 
 /** Demo records written for one frame. */
-data class Group(
+data class FrameGroup(
     val number: Long,
     val entry: Int,
     val frameNumber: Int,
@@ -36,7 +36,7 @@ data class Group(
 )
 
 /** Reads demo records grouped by directory entry and frame number. */
-class GroupReader(private val reader: DemoReader) {
+class FrameReader(private val reader: DemoReader) {
     private var at: FrameCursor? = entryStart(0)
     private var ahead: AheadRecord? = null
     private var nextGroupNumber: Long = 0
@@ -45,10 +45,10 @@ class GroupReader(private val reader: DemoReader) {
         if (entry >= reader.entries.size) null else reader.frameCursor(entry)
 
     /** Returns the next group, or null at the end. */
-    fun nextGroup(): Group? {
+    fun nextGroup(): FrameGroup? {
         val building = Building()
-        ahead?.let { record ->
-            building.add(record.entry, record.frame)
+        ahead?.let { [entry, frame] ->
+            building.add(entry, frame)
             ahead = null
         }
 
@@ -57,9 +57,9 @@ class GroupReader(private val reader: DemoReader) {
             var cursor = reader.frameCursor(current.entry, current)
             var ended = true
             while (true) {
-                val step = reader.nextFrame(cursor) ?: break
-                cursor = step.cursor
-                val past = building.add(current.entry, step.frame)
+                val [frame, nextCursor] = reader.nextFrame(cursor) ?: break
+                cursor = nextCursor
+                val past = building.add(current.entry, frame)
                 if (past != null) {
                     ahead = AheadRecord(current.entry, past)
                     ended = false
@@ -74,12 +74,12 @@ class GroupReader(private val reader: DemoReader) {
             at = entryStart(current.entry + 1)
         }
 
-        val key = building.key ?: return null
+        val [entry, frameNumber] = building.key ?: return null
         val group =
-            Group(
+            FrameGroup(
                 number = nextGroupNumber,
-                entry = key.entry,
-                frameNumber = key.frameNumber,
+                entry = entry,
+                frameNumber = frameNumber,
                 time = building.time,
                 records = building.records.toList(),
             )
@@ -116,7 +116,9 @@ private class Building {
             this.key = key
             time = location.simulationTime()
         }
+
         records.add(Record(location, frame.frame.frameData))
+
         return null
     }
 }
