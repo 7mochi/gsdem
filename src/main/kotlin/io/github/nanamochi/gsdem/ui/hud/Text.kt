@@ -1,6 +1,7 @@
 package io.github.nanamochi.gsdem.ui.hud
 
 import com.badlogic.gdx.graphics.Color
+import kotlin.math.roundToInt
 
 internal data class TextPart(val text: String, val color: Color)
 
@@ -59,7 +60,7 @@ internal fun String.colorizeWithName(
     return parts
 }
 
-internal fun List<TextPart>.markup(): String {
+internal fun List<TextPart>.toColorizedString(): String {
     val out = StringBuilder()
     for ([text, color] in this) {
         out.append("[#").append(color.hex()).append(']')
@@ -75,7 +76,7 @@ internal fun List<TextPart>.plain(): String = joinToString("") { it.text }
 private fun Color.hex(): String =
     String.format(
         "%02x%02x%02x",
-        (r * 255f).toInt(),
-        (g * 255f).toInt(),
-        (b * 255f).toInt(),
+        (r * 255f).roundToInt().coerceIn(0, 255),
+        (g * 255f).roundToInt().coerceIn(0, 255),
+        (b * 255f).roundToInt().coerceIn(0, 255),
     )

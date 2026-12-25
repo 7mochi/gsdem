@@ -399,7 +399,7 @@ internal class Hud(
                     halfLifeOrAg,
                 )
 
-            val label = label(parts.markup(), TEXT_COLOR, TEXT_SIZE)
+            val label = colorizedTextLabel(parts.toColorizedString(), TEXT_SIZE)
             label.setWrap(true)
             chatTable
                 .add(label)
@@ -422,9 +422,8 @@ internal class Hud(
                 val [killerName, killerTeam] = killer.nameAndTeam()
                 val team = killerTeam.teamColor()
                 row.add(
-                        label(
-                            (killerName ?: "").colorize(team, halfLifeOrAg).markup(),
-                            team,
+                        colorizedTextLabel(
+                            (killerName ?: "").colorize(team, halfLifeOrAg).toColorizedString(),
                             TEXT_SIZE,
                         )
                     )
@@ -444,9 +443,8 @@ internal class Hud(
             val [victimName, victimTeam] = victim.nameAndTeam()
             val team = victimTeam.teamColor()
             row.add(
-                    label(
-                        (victimName ?: "").colorize(team, halfLifeOrAg).markup(),
-                        team,
+                    colorizedTextLabel(
+                        (victimName ?: "").colorize(team, halfLifeOrAg).toColorizedString(),
                         TEXT_SIZE,
                     )
                 )
@@ -516,7 +514,11 @@ internal class Hud(
             val row = Table()
             val frags = label(fragsText[index], dim, TEXT_SIZE)
             frags.setAlignment(Align.right)
-            val nameLabel = label(scoreName.colorize(dim, halfLifeOrAg).markup(), dim, TEXT_SIZE)
+            val nameLabel =
+                colorizedTextLabel(
+                    scoreName.colorize(dim, halfLifeOrAg).toColorizedString(),
+                    TEXT_SIZE,
+                )
 
             row.add(frags).width(maxFrags).right().padLeft(padPx).padRight(padPx)
             row.add(nameLabel).width(maxName).left().padRight(padPx)
@@ -548,9 +550,8 @@ internal class Hud(
         scoreboardTable.add(panel).grow()
 
         val title =
-            label(
-                (map ?: "SCOREBOARD").colorize(HUD_COLOR, halfLifeOrAg).markup(),
-                HUD_COLOR,
+            colorizedTextLabel(
+                (map ?: "SCOREBOARD").colorize(HUD_COLOR, halfLifeOrAg).toColorizedString(),
                 8f,
             )
         panel.add(title).colspan(5).left().row()
@@ -584,7 +585,11 @@ internal class Hud(
             val color = teamName.teamColor().dimmed()
             panel.add(label((index + 1).toString(), color, 9.5f)).width(panelWidth * 0.05f)
 
-            val nameLabel = label(playerName.colorize(color, halfLifeOrAg).markup(), color, 9.5f)
+            val nameLabel =
+                colorizedTextLabel(
+                    playerName.colorize(color, halfLifeOrAg).toColorizedString(),
+                    9.5f,
+                )
             panel.add(nameLabel).width(panelWidth * 0.42f).left().padRight(6f * hudScale)
             val teamLabel =
                 label((teamName ?: "").colorize(color, halfLifeOrAg).plain(), color, 9.5f)
@@ -608,6 +613,9 @@ internal class Hud(
             setAlignment(Align.left)
         }
     }
+
+    private fun colorizedTextLabel(text: String, rows: Float): Label =
+        label(text, Color.WHITE, rows)
 
     private fun fontScale(rows: Float): Float = rows / TEXT_SIZE
 
