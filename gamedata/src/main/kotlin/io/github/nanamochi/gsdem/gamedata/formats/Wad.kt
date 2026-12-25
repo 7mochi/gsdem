@@ -118,6 +118,19 @@ class Palette(bytes: ByteArray) {
     val size: Int
         get() = rgb.size / 3
 
+    /** Packed 0xRRGGBB colour at [index]. */
+    fun rgb(index: Int): Int {
+        if (index !in 0 until size) {
+            throw AssetException("palette index $index outside $size colours")
+        }
+
+        val at = index * 3
+
+        return ((rgb[at].toInt() and 0xFF) shl 16) or
+            ((rgb[at + 1].toInt() and 0xFF) shl 8) or
+            (rgb[at + 2].toInt() and 0xFF)
+    }
+
     /** Converts indexed [pixels] to RGBA8. [transparentIndex] is written with alpha 0. */
     fun toRgba(pixels: ByteArray, transparentIndex: Int = -1): ByteArray {
         val out = ByteArray(pixels.size * 4)
