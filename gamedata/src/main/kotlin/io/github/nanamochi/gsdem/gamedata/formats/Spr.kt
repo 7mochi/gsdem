@@ -103,7 +103,7 @@ class Spr(bytes: ByteArray) {
         AlphaTest,
     }
 
-    /** One sprite frame with its origin offset, size and palette indices. */
+    /** Sprite frame origin offset, size and palette indices. */
     data class Frame(
         val originX: Int,
         val originY: Int,
