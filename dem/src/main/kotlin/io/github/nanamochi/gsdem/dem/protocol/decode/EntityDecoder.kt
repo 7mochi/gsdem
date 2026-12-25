@@ -121,22 +121,22 @@ fun readBaseline(
     return SvcSpawnBaseline(entities, instanced)
 }
 
-private fun readByteBaselineFields(reader: BinaryReader, wide44: Boolean) {
-    val field10 = reader.readUByte()
-    reader.readUShort()
-    reader.readUByte()
-    reader.readUByte()
-    if (field10 == 0) reader.readUShort() else reader.readUByte()
-    reader.readUByte()
-    if (wide44) reader.readUShort() else reader.readUByte()
-    reader.readUByte()
+private fun BinaryReader.readByteBaselineFields(wide44: Boolean) {
+    val field10 = readUByte()
+    readUShort()
+    readUByte()
+    readUByte()
+    if (field10 == 0) readUShort() else readUByte()
+    readUByte()
+    if (wide44) readUShort() else readUByte()
+    readUByte()
     repeat(3) {
-        reader.readUShort()
-        reader.readUInt()
-        reader.readUShort()
-        reader.readUShort()
+        readUShort()
+        readUInt()
+        readUShort()
+        readUShort()
     }
-    repeat(6) { reader.readUByte() }
+    repeat(6) { readUByte() }
 }
 
 private class LegacyDeltaBuilder(private val schema: DeltaSchema) {
@@ -192,8 +192,8 @@ internal fun legacyTimeWindowValue(raw: Int, timeBits: Int): RawValue {
     return RawValue.TimeWindow(SignMagnitude(offset < 0, kotlin.math.abs(offset)), timeBits)
 }
 
-private fun signedShortValue(reader: BinaryReader): RawValue {
-    val value = reader.readUShort().toShort().toInt()
+private fun BinaryReader.signedShortValue(): RawValue {
+    val value = readUShort().toShort().toInt()
     return RawValue.Signed(SignMagnitude(value < 0, kotlin.math.abs(value).toLong()))
 }
 
@@ -205,7 +205,7 @@ private fun signedByteValue(value: Int): RawValue {
 private fun signedValue(value: Int): RawValue =
     RawValue.Signed(SignMagnitude(value < 0, kotlin.math.abs(value).toLong()))
 
-private fun readBaselineTail(reader: BinaryReader, builder: LegacyDeltaBuilder) {
+private fun BinaryReader.readBaselineTail(builder: LegacyDeltaBuilder) {
     val names =
         listOf(
             "rendermode",
@@ -215,162 +215,153 @@ private fun readBaselineTail(reader: BinaryReader, builder: LegacyDeltaBuilder) 
             "rendercolor.b",
             "renderfx",
         )
-    for (name in names) builder.putPhysical(name, reader.readUByte().toDouble())
+    for (name in names) builder.putPhysical(name, readUByte().toDouble())
 }
 
-private fun decodeBaselineV38(reader: BinaryReader, version: Int): LegacyBaselineState {
-    val flag = reader.readUByte()
+private fun BinaryReader.decodeBaselineV38(version: Int): LegacyBaselineState {
+    val flag = readUByte()
     val custom = flag != 0
     val schema = LegacySchemaTable.entity(version, custom)
     val builder = LegacyDeltaBuilder(schema)
 
-    builder.putPhysical("modelindex", reader.readUShort().toDouble())
-    builder.putPhysical("sequence", reader.readUByte().toDouble())
-    builder.putPhysical("frame", reader.readUByte().toDouble())
-    val scale = if (flag == 0) reader.readUShort() / 256.0 else reader.readUByte() * 0.1
+    builder.putPhysical("modelindex", readUShort().toDouble())
+    builder.putPhysical("sequence", readUByte().toDouble())
+    builder.putPhysical("frame", readUByte().toDouble())
+    val scale = if (flag == 0) readUShort() / 256.0 else readUByte() * 0.1
     builder.putPhysical("scale", scale)
-    builder.putPhysical("colormap", reader.readUShort().toDouble())
-    builder.putPhysical("skin", reader.readUShort().toDouble())
-    builder.putPhysical("solid", reader.readUByte().toDouble())
+    builder.putPhysical("colormap", readUShort().toDouble())
+    builder.putPhysical("skin", readUShort().toDouble())
+    builder.putPhysical("solid", readUByte().toDouble())
     for (index in 0 until 3) {
-        builder.putPhysical("origin[$index]", reader.readUShort().toShort() / 8.0)
-        val angle = Float.fromBits(reader.readUInt().toInt()).toDouble()
+        builder.putPhysical("origin[$index]", readUShort().toShort() / 8.0)
+        val angle = Float.fromBits(readUInt().toInt()).toDouble()
         builder.putPhysical("angles[$index]", angle)
-        builder.putPhysical("mins[$index]", reader.readUShort().toShort() / 8.0)
-        builder.putPhysical("maxs[$index]", reader.readUShort().toShort() / 8.0)
+        builder.putPhysical("mins[$index]", readUShort().toShort() / 8.0)
+        builder.putPhysical("maxs[$index]", readUShort().toShort() / 8.0)
     }
-    readBaselineTail(reader, builder)
+    readBaselineTail(builder)
     return LegacyBaselineState(custom, Delta().applyUpdate(schema, builder.build()))
 }
 
-private fun decodeBaselineByte(
-    reader: BinaryReader,
+private fun BinaryReader.decodeBaselineByte(
     version: Int,
     wide44: Boolean,
 ): LegacyBaselineState {
-    val flag = reader.readUByte()
+    val flag = readUByte()
     val custom = flag != 0
     val schema = LegacySchemaTable.entity(version, custom)
     val builder = LegacyDeltaBuilder(schema)
 
-    builder.putPhysical("modelindex", reader.readUShort().toDouble())
-    builder.putPhysical("sequence", reader.readUByte().toDouble())
-    builder.putPhysical("frame", reader.readUByte().toDouble())
-    val scale = if (flag == 0) reader.readUShort() / 256.0 else reader.readUByte() * 0.1
+    builder.putPhysical("modelindex", readUShort().toDouble())
+    builder.putPhysical("sequence", readUByte().toDouble())
+    builder.putPhysical("frame", readUByte().toDouble())
+    val scale = if (flag == 0) readUShort() / 256.0 else readUByte() * 0.1
     builder.putPhysical("scale", scale)
-    builder.putPhysical("colormap", reader.readUByte().toDouble())
-    val skin = if (wide44) reader.readUShort() else reader.readUByte()
+    builder.putPhysical("colormap", readUByte().toDouble())
+    val skin = if (wide44) readUShort() else readUByte()
     builder.putPhysical("skin", skin.toDouble())
-    builder.putPhysical("solid", reader.readUByte().toDouble())
+    builder.putPhysical("solid", readUByte().toDouble())
     for (index in 0 until 3) {
-        builder.putPhysical("origin[$index]", reader.readUShort().toShort() / 8.0)
-        val angle = Float.fromBits(reader.readUInt().toInt()).toDouble()
+        builder.putPhysical("origin[$index]", readUShort().toShort() / 8.0)
+        val angle = Float.fromBits(readUInt().toInt()).toDouble()
         builder.putPhysical("angles[$index]", angle)
-        builder.putPhysical("mins[$index]", reader.readUShort().toShort() / 8.0)
-        builder.putPhysical("maxs[$index]", reader.readUShort().toShort() / 8.0)
+        builder.putPhysical("mins[$index]", readUShort().toShort() / 8.0)
+        builder.putPhysical("maxs[$index]", readUShort().toShort() / 8.0)
     }
-    readBaselineTail(reader, builder)
+    readBaselineTail(builder)
     return LegacyBaselineState(custom, Delta().applyUpdate(schema, builder.build()))
 }
 
-private fun decodeSpawnStaticV38(raw: ByteArray, version: Int): LegacySvcSpawnStatic =
-    LegacySvcSpawnStatic(raw, decodeBaselineV38(BinaryReader(raw), version))
+private fun ByteArray.decodeSpawnStaticV38(version: Int): LegacySvcSpawnStatic =
+    LegacySvcSpawnStatic(this, BinaryReader(this).decodeBaselineV38(version))
 
-private fun decodeSpawnBaselineV38(raw: ByteArray, version: Int): LegacySvcSpawnBaseline {
-    val reader = BinaryReader(raw)
+private fun ByteArray.decodeSpawnBaselineV38(version: Int): LegacySvcSpawnBaseline {
+    val reader = BinaryReader(this)
     val number = reader.readUShort()
-    return LegacySvcSpawnBaseline(raw, number, decodeBaselineV38(reader, version))
+    return LegacySvcSpawnBaseline(this, number, reader.decodeBaselineV38(version))
 }
 
-private fun decodeSpawnStaticByte(
-    raw: ByteArray,
+private fun ByteArray.decodeSpawnStaticByte(
     version: Int,
     wide44: Boolean,
 ): LegacySvcSpawnStatic =
-    LegacySvcSpawnStatic(raw, decodeBaselineByte(BinaryReader(raw), version, wide44))
+    LegacySvcSpawnStatic(this, BinaryReader(this).decodeBaselineByte(version, wide44))
 
-private fun decodeSpawnBaselineByte(
-    raw: ByteArray,
+private fun ByteArray.decodeSpawnBaselineByte(
     version: Int,
     wide44: Boolean,
 ): LegacySvcSpawnBaseline {
-    val reader = BinaryReader(raw)
+    val reader = BinaryReader(this)
     val number = reader.readUShort()
     return LegacySvcSpawnBaseline(
-        raw,
+        this,
         number,
-        decodeBaselineByte(reader, version, wide44),
+        reader.decodeBaselineByte(version, wide44),
     )
 }
 
 fun readSpawnStaticV27(reader: BinaryReader, version: Int = 27): LegacySvcSpawnStatic {
-    val raw = reader.captureBytes { readByteBaselineFields(reader, wide44 = false) }
-    return decodeSpawnStaticByte(raw, version, wide44 = false)
+    val raw = reader.captureBytes { reader.readByteBaselineFields(wide44 = false) }
+    return raw.decodeSpawnStaticByte(version, wide44 = false)
 }
 
 fun readSpawnBaselineV27(reader: BinaryReader, version: Int = 27): LegacySvcSpawnBaseline {
     val raw = reader.captureBytes {
         reader.readUShort()
-        readByteBaselineFields(reader, wide44 = false)
+        reader.readByteBaselineFields(wide44 = false)
     }
-    return decodeSpawnBaselineByte(raw, version, wide44 = false)
+    return raw.decodeSpawnBaselineByte(version, wide44 = false)
 }
 
 fun readSpawnStaticV35(reader: BinaryReader, version: Int = 35): LegacySvcSpawnStatic {
-    val raw = reader.captureBytes { readByteBaselineFields(reader, wide44 = true) }
-    return decodeSpawnStaticByte(raw, version, wide44 = true)
+    val raw = reader.captureBytes { reader.readByteBaselineFields(wide44 = true) }
+    return raw.decodeSpawnStaticByte(version, wide44 = true)
 }
 
 fun readSpawnBaselineV35(reader: BinaryReader, version: Int = 35): LegacySvcSpawnBaseline {
     val raw = reader.captureBytes {
         reader.readUShort()
-        readByteBaselineFields(reader, wide44 = true)
+        reader.readByteBaselineFields(wide44 = true)
     }
-    return decodeSpawnBaselineByte(raw, version, wide44 = true)
+    return raw.decodeSpawnBaselineByte(version, wide44 = true)
 }
 
-private fun readByteCustomFields(
-    reader: BinaryReader,
+private fun BinaryReader.readByteCustomFields(
     mask: Int,
     builder: LegacyDeltaBuilder,
 ) {
-    if (mask and 0x2 != 0) builder.putValue("origin[0]", signedShortValue(reader))
-    if (mask and 0x4 != 0) builder.putValue("origin[1]", signedShortValue(reader))
-    if (mask and 0x8 != 0) builder.putValue("origin[2]", signedShortValue(reader))
-    if (mask and 0x20 != 0) builder.putValue("angles[0]", signedShortValue(reader))
-    if (mask and 0x40 != 0) builder.putValue("angles[1]", signedShortValue(reader))
-    if (mask and 0x80 != 0) builder.putValue("angles[2]", signedShortValue(reader))
+    if (mask and 0x2 != 0) builder.putValue("origin[0]", signedShortValue())
+    if (mask and 0x4 != 0) builder.putValue("origin[1]", signedShortValue())
+    if (mask and 0x8 != 0) builder.putValue("origin[2]", signedShortValue())
+    if (mask and 0x20 != 0) builder.putValue("angles[0]", signedShortValue())
+    if (mask and 0x40 != 0) builder.putValue("angles[1]", signedShortValue())
+    if (mask and 0x80 != 0) builder.putValue("angles[2]", signedShortValue())
     if (mask and 0x200 != 0) {
-        builder.putValue("sequence", RawValue.Unsigned(reader.readUShort().toLong()))
-        builder.putValue("skin", RawValue.Unsigned(reader.readUShort().toLong()))
+        builder.putValue("sequence", RawValue.Unsigned(readUShort().toLong()))
+        builder.putValue("skin", RawValue.Unsigned(readUShort().toLong()))
     }
-    if (mask and 0x400 != 0)
-        builder.putValue("rendermode", RawValue.Unsigned(reader.readUByte().toLong()))
+    if (mask and 0x400 != 0) builder.putValue("rendermode", RawValue.Unsigned(readUByte().toLong()))
     if (mask and 0x800 != 0) {
-        builder.putValue("modelindex", RawValue.Unsigned(reader.readUShort().toLong()))
+        builder.putValue("modelindex", RawValue.Unsigned(readUShort().toLong()))
     }
-    if (mask and 0x1000 != 0)
-        builder.putValue("scale", RawValue.Unsigned(reader.readUByte().toLong()))
-    if (mask and 0x4000 != 0)
-        builder.putValue("body", RawValue.Unsigned(reader.readUByte().toLong()))
+    if (mask and 0x1000 != 0) builder.putValue("scale", RawValue.Unsigned(readUByte().toLong()))
+    if (mask and 0x4000 != 0) builder.putValue("body", RawValue.Unsigned(readUByte().toLong()))
     if (mask and 0x10000 != 0) {
-        builder.putValue("rendercolor.r", RawValue.Unsigned(reader.readUByte().toLong()))
-        builder.putValue("rendercolor.g", RawValue.Unsigned(reader.readUByte().toLong()))
-        builder.putValue("rendercolor.b", RawValue.Unsigned(reader.readUByte().toLong()))
-        builder.putValue("renderfx", RawValue.Unsigned(reader.readUByte().toLong()))
+        builder.putValue("rendercolor.r", RawValue.Unsigned(readUByte().toLong()))
+        builder.putValue("rendercolor.g", RawValue.Unsigned(readUByte().toLong()))
+        builder.putValue("rendercolor.b", RawValue.Unsigned(readUByte().toLong()))
+        builder.putValue("renderfx", RawValue.Unsigned(readUByte().toLong()))
     }
     if (mask and 0x20000 != 0) {
-        builder.putValue("renderamt", RawValue.Unsigned(reader.readUByte().toLong()))
+        builder.putValue("renderamt", RawValue.Unsigned(readUByte().toLong()))
     }
-    if (mask and 0x80000 != 0)
-        builder.putValue("frame", RawValue.Unsigned(reader.readUByte().toLong()))
+    if (mask and 0x80000 != 0) builder.putValue("frame", RawValue.Unsigned(readUByte().toLong()))
     if (mask and 0x40000 != 0) {
-        builder.putValue("animtime", RawValue.Unsigned(reader.readUByte().toLong()))
+        builder.putValue("animtime", RawValue.Unsigned(readUByte().toLong()))
     }
 }
 
-private fun readByteNormalFields(
-    reader: BinaryReader,
+private fun BinaryReader.readByteNormalFields(
     mask: Int,
     extra: Int,
     wide80000: Boolean,
@@ -378,41 +369,35 @@ private fun readByteNormalFields(
     timeBits: Int,
 ) {
     if (mask and 0x800 != 0) {
-        builder.putValue("modelindex", RawValue.Unsigned(reader.readUShort().toLong()))
+        builder.putValue("modelindex", RawValue.Unsigned(readUShort().toLong()))
     }
-    if (mask and 0x80 != 0)
-        builder.putValue("frame", RawValue.Unsigned(reader.readUShort().toLong()))
-    if (mask and 0x40 != 0)
-        builder.putValue("movetype", RawValue.Unsigned(reader.readUByte().toLong()))
+    if (mask and 0x80 != 0) builder.putValue("frame", RawValue.Unsigned(readUShort().toLong()))
+    if (mask and 0x40 != 0) builder.putValue("movetype", RawValue.Unsigned(readUByte().toLong()))
     if (mask and 0x40000 != 0) {
-        builder.putValue("colormap", RawValue.Unsigned(reader.readUByte().toLong()))
+        builder.putValue("colormap", RawValue.Unsigned(readUByte().toLong()))
     }
     if (mask and 0x80000 != 0) {
-        val skin = if (wide80000) reader.readUShort().toLong() else reader.readUByte().toLong()
+        val skin = if (wide80000) readUShort().toLong() else readUByte().toLong()
         builder.putValue("skin", RawValue.Unsigned(skin))
-        builder.putValue("solid", RawValue.Unsigned(reader.readUByte().toLong()))
+        builder.putValue("solid", RawValue.Unsigned(readUByte().toLong()))
     }
     if (mask and 0x40000000 != 0) {
-        builder.putValue("scale", RawValue.Unsigned(reader.readUShort().toLong()))
+        builder.putValue("scale", RawValue.Unsigned(readUShort().toLong()))
     }
-    if (mask and 0x4000 != 0)
-        builder.putValue("effects", RawValue.Unsigned(reader.readUByte().toLong()))
-    if (mask and 0x2 != 0) builder.putValue("origin[0]", signedShortValue(reader))
-    if (mask and 0x200 != 0)
-        builder.putValue("angles[0]", RawValue.Unsigned(reader.readUShort().toLong()))
-    if (mask and 0x4 != 0) builder.putValue("origin[1]", signedShortValue(reader))
-    if (mask and 0x20 != 0)
-        builder.putValue("angles[1]", RawValue.Unsigned(reader.readUShort().toLong()))
-    if (mask and 0x8 != 0) builder.putValue("origin[2]", signedShortValue(reader))
-    if (mask and 0x400 != 0)
-        builder.putValue("angles[2]", RawValue.Unsigned(reader.readUShort().toLong()))
+    if (mask and 0x4000 != 0) builder.putValue("effects", RawValue.Unsigned(readUByte().toLong()))
+    if (mask and 0x2 != 0) builder.putValue("origin[0]", signedShortValue())
+    if (mask and 0x200 != 0) builder.putValue("angles[0]", RawValue.Unsigned(readUShort().toLong()))
+    if (mask and 0x4 != 0) builder.putValue("origin[1]", signedShortValue())
+    if (mask and 0x20 != 0) builder.putValue("angles[1]", RawValue.Unsigned(readUShort().toLong()))
+    if (mask and 0x8 != 0) builder.putValue("origin[2]", signedShortValue())
+    if (mask and 0x400 != 0) builder.putValue("angles[2]", RawValue.Unsigned(readUShort().toLong()))
     if (mask and 0x1000 != 0) {
-        builder.putValue("sequence", RawValue.Unsigned(reader.readUByte().toLong()))
-        val rawTime = reader.readUByte()
+        builder.putValue("sequence", RawValue.Unsigned(readUByte().toLong()))
+        val rawTime = readUByte()
         builder.putValue("animtime", legacyTimeWindowValue(rawTime, timeBits))
     }
     if (mask and 0x10000 != 0) {
-        builder.putValue("framerate", signedByteValue(reader.readUByte()))
+        builder.putValue("framerate", signedByteValue(readUByte()))
     }
     val componentBits =
         intArrayOf(
@@ -434,49 +419,47 @@ private fun readByteNormalFields(
         )
     for ((index, bit) in componentBits.withIndex()) {
         if (mask and bit != 0) {
-            builder.putValue(componentNames[index], RawValue.Unsigned(reader.readUByte().toLong()))
+            builder.putValue(componentNames[index], RawValue.Unsigned(readUByte().toLong()))
         }
     }
-    if (mask and 0x400000 != 0)
-        builder.putValue("body", RawValue.Unsigned(reader.readUByte().toLong()))
+    if (mask and 0x400000 != 0) builder.putValue("body", RawValue.Unsigned(readUByte().toLong()))
     if (mask and 0x100000 != 0) {
-        builder.putValue("rendermode", RawValue.Unsigned(reader.readUByte().toLong()))
-        builder.putValue("renderamt", RawValue.Unsigned(reader.readUByte().toLong()))
-        builder.putValue("rendercolor.r", RawValue.Unsigned(reader.readUByte().toLong()))
-        builder.putValue("rendercolor.g", RawValue.Unsigned(reader.readUByte().toLong()))
-        builder.putValue("rendercolor.b", RawValue.Unsigned(reader.readUByte().toLong()))
-        builder.putValue("renderfx", RawValue.Unsigned(reader.readUByte().toLong()))
+        builder.putValue("rendermode", RawValue.Unsigned(readUByte().toLong()))
+        builder.putValue("renderamt", RawValue.Unsigned(readUByte().toLong()))
+        builder.putValue("rendercolor.r", RawValue.Unsigned(readUByte().toLong()))
+        builder.putValue("rendercolor.g", RawValue.Unsigned(readUByte().toLong()))
+        builder.putValue("rendercolor.b", RawValue.Unsigned(readUByte().toLong()))
+        builder.putValue("renderfx", RawValue.Unsigned(readUByte().toLong()))
     }
     val extraNames = listOf("mins[0]", "mins[1]", "mins[2]", "maxs[0]", "maxs[1]", "maxs[2]")
     for ((index, bit) in intArrayOf(1, 2, 4, 8, 0x10, 0x20).withIndex()) {
-        if (extra and bit != 0) builder.putValue(extraNames[index], signedShortValue(reader))
+        if (extra and bit != 0) builder.putValue(extraNames[index], signedShortValue())
     }
 }
 
-private fun readBytePacketBody(
-    reader: BinaryReader,
+private fun BinaryReader.readBytePacketBody(
     delta: Boolean,
     wide80000: Boolean,
     version: Int,
     context: DemoState,
 ): EntityPacket {
-    val declaredCount = reader.readUShort()
-    val deltaFrom = if (delta) reader.readUByte() else null
+    val declaredCount = readUShort()
+    val deltaFrom = if (delta) readUByte() else null
     val updates = mutableListOf<EntityUpdate>()
 
     while (true) {
-        if (reader.peekBits(32) == 0L) {
-            reader.readUInt()
+        if (peekBits(32) == 0L) {
+            readUInt()
             break
         }
 
-        var mask = reader.readUByte()
-        if (mask and 1 != 0) mask = mask or (reader.readUByte() shl 8)
-        if (mask and 0x100 != 0) mask = mask or (reader.readUByte() shl 16)
-        if (mask and 0x800000 != 0) mask = mask or (reader.readUByte() shl 24)
+        var mask = readUByte()
+        if (mask and 1 != 0) mask = mask or (readUByte() shl 8)
+        if (mask and 0x100 != 0) mask = mask or (readUByte() shl 16)
+        if (mask and 0x800000 != 0) mask = mask or (readUByte() shl 24)
         var extra = 0
-        if (mask and Int.MIN_VALUE != 0) extra = reader.readUByte()
-        val number = if (mask and 0x8000 != 0) reader.readUShort() else reader.readUByte()
+        if (mask and Int.MIN_VALUE != 0) extra = readUByte()
+        val number = if (mask and 0x8000 != 0) readUShort() else readUByte()
         if (number >= 2048) {
             throw MalformedMessageException("entity number count $number exceeds limit 2047")
         }
@@ -488,9 +471,9 @@ private fun readBytePacketBody(
             val schema = LegacySchemaTable.entity(version, custom)
             val builder = LegacyDeltaBuilder(schema)
             if (custom) {
-                readByteCustomFields(reader, mask, builder)
+                readByteCustomFields(mask, builder)
             } else {
-                readByteNormalFields(reader, mask, extra, wide80000, builder, context.timeBits)
+                readByteNormalFields(mask, extra, wide80000, builder, context.timeBits)
             }
             updates.add(EntityUpdate(number, false, custom, null, 0, schema, builder.build()))
         }
@@ -503,16 +486,15 @@ private fun readBytePacketBody(
     return EntityPacket(declaredCount, deltaFrom, updates)
 }
 
-private fun readByteEntityPacket(
-    reader: BinaryReader,
+private fun BinaryReader.readByteEntityPacket(
     delta: Boolean,
     wide80000: Boolean,
     version: Int,
     context: DemoState,
 ): NetMessage {
     var packet: EntityPacket? = null
-    val raw = reader.captureBytes {
-        packet = readBytePacketBody(reader, delta, wide80000, version, context)
+    val raw = captureBytes {
+        packet = readBytePacketBody(delta, wide80000, version, context)
     }
     return if (delta) {
         LegacySvcDeltaPacketEntities(raw, packet)
@@ -526,14 +508,14 @@ fun readBytePacketEntitiesV27(
     delta: Boolean,
     context: DemoState,
     version: Int = 27,
-): NetMessage = readByteEntityPacket(reader, delta, wide80000 = false, version, context)
+): NetMessage = reader.readByteEntityPacket(delta, wide80000 = false, version, context)
 
 fun readBytePacketEntitiesV35(
     reader: BinaryReader,
     delta: Boolean,
     context: DemoState,
     version: Int = 35,
-): NetMessage = readByteEntityPacket(reader, delta, wide80000 = true, version, context)
+): NetMessage = reader.readByteEntityPacket(delta, wide80000 = true, version, context)
 
 fun readSpawnStaticV41(reader: BinaryReader): ByteArray = reader.captureBytes {
     reader.readBytes(2 + 1 + 1 + 2 + 1 + 9)
@@ -544,90 +526,87 @@ fun readSpawnStaticV41(reader: BinaryReader): ByteArray = reader.captureBytes {
 
 private data class EntityHeaderV38(val number: Int, val mask: Int, val extra: Int)
 
-private fun readEntityHeaderV38(reader: BinaryReader): EntityHeaderV38 {
-    var mask = reader.readBits(8).toInt()
-    if (mask and 1 != 0) mask = mask or (reader.readBits(8).toInt() shl 8)
-    if (mask and 0x100 != 0) mask = mask or (reader.readBits(8).toInt() shl 16)
-    if (mask and 0x800000 != 0) mask = mask or (reader.readBits(8).toInt() shl 24)
+private fun BinaryReader.readEntityHeaderV38(): EntityHeaderV38 {
+    var mask = readBits(8).toInt()
+    if (mask and 1 != 0) mask = mask or (readBits(8).toInt() shl 8)
+    if (mask and 0x100 != 0) mask = mask or (readBits(8).toInt() shl 16)
+    if (mask and 0x800000 != 0) mask = mask or (readBits(8).toInt() shl 24)
     var extra = 0
-    if (mask and Int.MIN_VALUE != 0) extra = reader.readBits(8).toInt()
-    val number =
-        if (mask and 0x8000 != 0) reader.readBits(10).toInt() else reader.readBits(8).toInt()
+    if (mask and Int.MIN_VALUE != 0) extra = readBits(8).toInt()
+    val number = if (mask and 0x8000 != 0) readBits(10).toInt() else readBits(8).toInt()
     return EntityHeaderV38(number, mask, extra)
 }
 
-private fun readV38CustomFields(
-    reader: BinaryReader,
+private fun BinaryReader.readV38CustomFields(
     mask: Int,
     builder: LegacyDeltaBuilder,
 ) {
-    if (mask and 0x2 != 0) builder.putValue("origin[0]", RawValue.Signed(reader.readSBits(16)))
-    if (mask and 0x4 != 0) builder.putValue("origin[1]", RawValue.Signed(reader.readSBits(16)))
-    if (mask and 0x8 != 0) builder.putValue("origin[2]", RawValue.Signed(reader.readSBits(16)))
-    if (mask and 0x20 != 0) builder.putValue("angles[0]", RawValue.Signed(reader.readSBits(16)))
-    if (mask and 0x40 != 0) builder.putValue("angles[1]", RawValue.Signed(reader.readSBits(16)))
-    if (mask and 0x80 != 0) builder.putValue("angles[2]", RawValue.Signed(reader.readSBits(16)))
+    if (mask and 0x2 != 0) builder.putValue("origin[0]", RawValue.Signed(readSBits(16)))
+    if (mask and 0x4 != 0) builder.putValue("origin[1]", RawValue.Signed(readSBits(16)))
+    if (mask and 0x8 != 0) builder.putValue("origin[2]", RawValue.Signed(readSBits(16)))
+    if (mask and 0x20 != 0) builder.putValue("angles[0]", RawValue.Signed(readSBits(16)))
+    if (mask and 0x40 != 0) builder.putValue("angles[1]", RawValue.Signed(readSBits(16)))
+    if (mask and 0x80 != 0) builder.putValue("angles[2]", RawValue.Signed(readSBits(16)))
     if (mask and 0x200 != 0) {
-        builder.putValue("sequence", RawValue.Unsigned(reader.readBits(16)))
-        builder.putValue("skin", RawValue.Unsigned(reader.readBits(16)))
+        builder.putValue("sequence", RawValue.Unsigned(readBits(16)))
+        builder.putValue("skin", RawValue.Unsigned(readBits(16)))
     }
-    if (mask and 0x400 != 0) builder.putValue("rendermode", RawValue.Unsigned(reader.readBits(8)))
-    if (mask and 0x800 != 0) builder.putValue("modelindex", RawValue.Unsigned(reader.readBits(16)))
-    if (mask and 0x1000 != 0) builder.putValue("scale", RawValue.Unsigned(reader.readBits(8)))
-    if (mask and 0x4000 != 0) builder.putValue("body", RawValue.Unsigned(reader.readBits(8)))
+    if (mask and 0x400 != 0) builder.putValue("rendermode", RawValue.Unsigned(readBits(8)))
+    if (mask and 0x800 != 0) builder.putValue("modelindex", RawValue.Unsigned(readBits(16)))
+    if (mask and 0x1000 != 0) builder.putValue("scale", RawValue.Unsigned(readBits(8)))
+    if (mask and 0x4000 != 0) builder.putValue("body", RawValue.Unsigned(readBits(8)))
     if (mask and 0x10000 != 0) {
-        builder.putValue("rendercolor.r", RawValue.Unsigned(reader.readBits(8)))
-        builder.putValue("rendercolor.g", RawValue.Unsigned(reader.readBits(8)))
-        builder.putValue("rendercolor.b", RawValue.Unsigned(reader.readBits(8)))
-        builder.putValue("renderfx", RawValue.Unsigned(reader.readBits(8)))
+        builder.putValue("rendercolor.r", RawValue.Unsigned(readBits(8)))
+        builder.putValue("rendercolor.g", RawValue.Unsigned(readBits(8)))
+        builder.putValue("rendercolor.b", RawValue.Unsigned(readBits(8)))
+        builder.putValue("renderfx", RawValue.Unsigned(readBits(8)))
     }
     if (mask and 0x20000 != 0) {
-        builder.putValue("renderamt", RawValue.Unsigned(reader.readBits(8)))
+        builder.putValue("renderamt", RawValue.Unsigned(readBits(8)))
     }
-    if (mask and 0x80000 != 0) builder.putValue("frame", RawValue.Unsigned(reader.readBits(8)))
-    if (mask and 0x40000 != 0) builder.putValue("animtime", RawValue.Unsigned(reader.readBits(8)))
+    if (mask and 0x80000 != 0) builder.putValue("frame", RawValue.Unsigned(readBits(8)))
+    if (mask and 0x40000 != 0) builder.putValue("animtime", RawValue.Unsigned(readBits(8)))
 }
 
-private fun readV38NormalFields(
-    reader: BinaryReader,
+private fun BinaryReader.readV38NormalFields(
     mask: Int,
     extra: Int,
     builder: LegacyDeltaBuilder,
     timeBits: Int,
 ) {
     if (mask and 0x800 != 0) {
-        val wide = reader.readBit()
+        val wide = readBit()
         val bits = if (wide) 10 else 8
-        builder.putValue("modelindex", RawValue.Unsigned(reader.readBits(bits)))
+        builder.putValue("modelindex", RawValue.Unsigned(readBits(bits)))
     }
-    if (mask and 0x80 != 0) builder.putValue("frame", RawValue.Unsigned(reader.readBits(8)))
-    if (mask and 0x40 != 0) builder.putValue("movetype", RawValue.Unsigned(reader.readBits(4)))
-    if (mask and 0x40000 != 0) builder.putValue("colormap", RawValue.Unsigned(reader.readBits(16)))
+    if (mask and 0x80 != 0) builder.putValue("frame", RawValue.Unsigned(readBits(8)))
+    if (mask and 0x40 != 0) builder.putValue("movetype", RawValue.Unsigned(readBits(4)))
+    if (mask and 0x40000 != 0) builder.putValue("colormap", RawValue.Unsigned(readBits(16)))
     if (mask and 0x80000 != 0) {
-        builder.putValue("skin", RawValue.Unsigned(reader.readBits(8)))
-        builder.putValue("solid", RawValue.Unsigned(reader.readBits(3)))
+        builder.putValue("skin", RawValue.Unsigned(readBits(8)))
+        builder.putValue("solid", RawValue.Unsigned(readBits(3)))
     }
-    if (mask and 0x40000000 != 0) builder.putValue("scale", RawValue.Unsigned(reader.readBits(16)))
-    if (mask and 0x4000 != 0) builder.putValue("effects", RawValue.Unsigned(reader.readBits(8)))
-    if (mask and 0x2 != 0) builder.putValue("origin[0]", RawValue.Signed(reader.readSBits(16)))
+    if (mask and 0x40000000 != 0) builder.putValue("scale", RawValue.Unsigned(readBits(16)))
+    if (mask and 0x4000 != 0) builder.putValue("effects", RawValue.Unsigned(readBits(8)))
+    if (mask and 0x2 != 0) builder.putValue("origin[0]", RawValue.Signed(readSBits(16)))
     if (mask and 0x200 != 0) {
-        builder.putValue("angles[0]", RawValue.Unsigned(reader.readBits(11) shl 5))
+        builder.putValue("angles[0]", RawValue.Unsigned(readBits(11) shl 5))
     }
-    if (mask and 0x4 != 0) builder.putValue("origin[1]", RawValue.Signed(reader.readSBits(16)))
+    if (mask and 0x4 != 0) builder.putValue("origin[1]", RawValue.Signed(readSBits(16)))
     if (mask and 0x20 != 0) {
-        builder.putValue("angles[1]", RawValue.Unsigned(reader.readBits(13) shl 3))
+        builder.putValue("angles[1]", RawValue.Unsigned(readBits(13) shl 3))
     }
-    if (mask and 0x8 != 0) builder.putValue("origin[2]", RawValue.Signed(reader.readSBits(16)))
+    if (mask and 0x8 != 0) builder.putValue("origin[2]", RawValue.Signed(readSBits(16)))
     if (mask and 0x400 != 0) {
-        builder.putValue("angles[2]", RawValue.Unsigned(reader.readBits(11) shl 5))
+        builder.putValue("angles[2]", RawValue.Unsigned(readBits(11) shl 5))
     }
     if (mask and 0x1000 != 0) {
-        builder.putValue("sequence", RawValue.Unsigned(reader.readBits(8)))
-        val rawTime = reader.readBits(8).toInt()
+        builder.putValue("sequence", RawValue.Unsigned(readBits(8)))
+        val rawTime = readBits(8).toInt()
         builder.putValue("animtime", legacyTimeWindowValue(rawTime, timeBits))
     }
     if (mask and 0x10000 != 0) {
-        builder.putValue("framerate", RawValue.Signed(reader.readSBits(8)))
+        builder.putValue("framerate", RawValue.Signed(readSBits(8)))
     }
     val componentBits =
         intArrayOf(
@@ -649,43 +628,42 @@ private fun readV38NormalFields(
         )
     for ((index, bit) in componentBits.withIndex()) {
         if (mask and bit != 0) {
-            builder.putValue(componentNames[index], RawValue.Unsigned(reader.readBits(8)))
+            builder.putValue(componentNames[index], RawValue.Unsigned(readBits(8)))
         }
     }
-    if (mask and 0x400000 != 0) builder.putValue("body", RawValue.Unsigned(reader.readBits(8)))
+    if (mask and 0x400000 != 0) builder.putValue("body", RawValue.Unsigned(readBits(8)))
     if (mask and 0x100000 != 0) {
-        builder.putValue("rendermode", RawValue.Unsigned(reader.readBits(8)))
-        builder.putValue("renderamt", RawValue.Unsigned(reader.readBits(8)))
-        builder.putValue("rendercolor.r", RawValue.Unsigned(reader.readBits(8)))
-        builder.putValue("rendercolor.g", RawValue.Unsigned(reader.readBits(8)))
-        builder.putValue("rendercolor.b", RawValue.Unsigned(reader.readBits(8)))
-        builder.putValue("renderfx", RawValue.Unsigned(reader.readBits(8)))
+        builder.putValue("rendermode", RawValue.Unsigned(readBits(8)))
+        builder.putValue("renderamt", RawValue.Unsigned(readBits(8)))
+        builder.putValue("rendercolor.r", RawValue.Unsigned(readBits(8)))
+        builder.putValue("rendercolor.g", RawValue.Unsigned(readBits(8)))
+        builder.putValue("rendercolor.b", RawValue.Unsigned(readBits(8)))
+        builder.putValue("renderfx", RawValue.Unsigned(readBits(8)))
     }
     val extraNames = listOf("mins[0]", "mins[1]", "mins[2]", "maxs[0]", "maxs[1]", "maxs[2]")
     for ((index, bit) in intArrayOf(1, 2, 4, 8, 0x10, 0x20).withIndex()) {
         if (extra and bit != 0) {
-            builder.putValue(extraNames[index], RawValue.Signed(reader.readSBits(16)))
+            builder.putValue(extraNames[index], RawValue.Signed(readSBits(16)))
         }
     }
-    if (extra and 0x40 != 0) builder.putValue("aiment", RawValue.Unsigned(reader.readBits(10)))
+    if (extra and 0x40 != 0) builder.putValue("aiment", RawValue.Unsigned(readBits(10)))
 }
 
-private fun readPacketEntitiesV38Body(
-    reader: BinaryReader,
+private fun BinaryReader.readPacketEntitiesV38Body(
     context: DemoState,
     version: Int,
     delta: Boolean,
 ): EntityPacket {
-    val declaredCount = reader.readUShort()
-    val deltaFrom = if (delta) reader.readUByte() else null
+    val declaredCount = readUShort()
+    val deltaFrom = if (delta) readUByte() else null
     val updates = mutableListOf<EntityUpdate>()
 
     while (true) {
-        if (reader.peekBits(32) == 0L) {
-            reader.readBits(32)
+        if (peekBits(32) == 0L) {
+            readBits(32)
             break
         }
-        val header = readEntityHeaderV38(reader)
+        val header = readEntityHeaderV38()
         if (header.number >= 2048) {
             throw MalformedMessageException(
                 "entity number count ${header.number} exceeds limit 2047"
@@ -698,10 +676,9 @@ private fun readPacketEntitiesV38Body(
             val schema = LegacySchemaTable.entity(version, custom)
             val builder = LegacyDeltaBuilder(schema)
             if (custom) {
-                readV38CustomFields(reader, header.mask, builder)
+                readV38CustomFields(header.mask, builder)
             } else {
                 readV38NormalFields(
-                    reader,
                     header.mask,
                     header.extra,
                     builder,
@@ -729,7 +706,7 @@ fun readPacketEntitiesV38(
 ): NetMessage {
     var packet: EntityPacket? = null
     val raw = reader.captureBytes {
-        packet = readPacketEntitiesV38Body(reader, context, version, delta)
+        packet = reader.readPacketEntitiesV38Body(context, version, delta)
     }
     return if (delta) {
         LegacySvcDeltaPacketEntities(raw, packet)
@@ -738,35 +715,35 @@ fun readPacketEntitiesV38(
     }
 }
 
-private fun readSpawnBaselineStructV38(reader: BinaryReader) {
-    val field10 = reader.readUByte()
-    reader.readUShort()
-    reader.readUByte()
-    reader.readUByte()
-    if (field10 == 0) reader.readUShort() else reader.readUByte()
-    reader.readUShort()
-    reader.readUShort()
-    reader.readUByte()
+private fun BinaryReader.readSpawnBaselineStructV38() {
+    val field10 = readUByte()
+    readUShort()
+    readUByte()
+    readUByte()
+    if (field10 == 0) readUShort() else readUByte()
+    readUShort()
+    readUShort()
+    readUByte()
     repeat(3) {
-        reader.readUShort()
-        reader.readUInt()
-        reader.readUShort()
-        reader.readUShort()
+        readUShort()
+        readUInt()
+        readUShort()
+        readUShort()
     }
-    repeat(6) { reader.readUByte() }
+    repeat(6) { readUByte() }
 }
 
 fun readSpawnStaticV38(reader: BinaryReader, version: Int = 38): LegacySvcSpawnStatic {
     val raw = reader.captureBytes {
-        readSpawnBaselineStructV38(reader)
+        reader.readSpawnBaselineStructV38()
     }
-    return decodeSpawnStaticV38(raw, version)
+    return raw.decodeSpawnStaticV38(version)
 }
 
 fun readSpawnBaselineV38(reader: BinaryReader, version: Int = 38): LegacySvcSpawnBaseline {
     val raw = reader.captureBytes {
         reader.readUShort()
-        readSpawnBaselineStructV38(reader)
+        reader.readSpawnBaselineStructV38()
     }
-    return decodeSpawnBaselineV38(raw, version)
+    return raw.decodeSpawnBaselineV38(version)
 }

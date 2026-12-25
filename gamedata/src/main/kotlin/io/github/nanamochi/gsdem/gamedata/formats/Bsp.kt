@@ -58,21 +58,20 @@ class Bsp(bytes: ByteArray) {
             }
         val lightingRange = lump(lumps, BspLump.Lighting)
 
-        entities = readEntities(bytes, lump(lumps, BspLump.Entities))
+        entities = bytes.readEntities(lump(lumps, BspLump.Entities))
         planes =
-            readRecords(bytes, lump(lumps, BspLump.Planes), PLANE_SIZE, "planes") { reader ->
+            bytes.readRecords(lump(lumps, BspLump.Planes), PLANE_SIZE, "planes") { reader ->
                 val normal = Vector3(reader.readFloat(), reader.readFloat(), reader.readFloat())
                 val distance = reader.readFloat()
                 Plane(normal, distance, reader.readInt())
             }
-        textures = readTextures(bytes, lump(lumps, BspLump.Textures))
+        textures = bytes.readTextures(lump(lumps, BspLump.Textures))
         vertices =
-            readRecords(bytes, lump(lumps, BspLump.Vertices), VERTEX_SIZE, "vertices") { reader ->
+            bytes.readRecords(lump(lumps, BspLump.Vertices), VERTEX_SIZE, "vertices") { reader ->
                 Vector3(reader.readFloat(), reader.readFloat(), reader.readFloat())
             }
         textureInfo =
-            readRecords(bytes, lump(lumps, BspLump.TextureInfo), TEXINFO_SIZE, "texinfo") { reader
-                ->
+            bytes.readRecords(lump(lumps, BspLump.TextureInfo), TEXINFO_SIZE, "texinfo") { reader ->
                 val sAxis = Vector3(reader.readFloat(), reader.readFloat(), reader.readFloat())
                 val sShift = reader.readFloat()
                 val tAxis = Vector3(reader.readFloat(), reader.readFloat(), reader.readFloat())
@@ -80,7 +79,7 @@ class Bsp(bytes: ByteArray) {
                 TexInfo(sAxis, sShift, tAxis, tShift, reader.readInt(), reader.readInt())
             }
         faces =
-            readRecords(bytes, lump(lumps, BspLump.Faces), FACE_SIZE, "faces") { reader ->
+            bytes.readRecords(lump(lumps, BspLump.Faces), FACE_SIZE, "faces") { reader ->
                 Face(
                     plane = reader.readUShort(),
                     planeSide = reader.readUShort(),
@@ -93,12 +92,11 @@ class Bsp(bytes: ByteArray) {
             }
         lighting = bytes.copyOfRange(lightingRange.offset, lightingRange.end)
         edges =
-            readRecords(bytes, lump(lumps, BspLump.Edges), EDGE_SIZE, "edges") { reader ->
+            bytes.readRecords(lump(lumps, BspLump.Edges), EDGE_SIZE, "edges") { reader ->
                 Edge(reader.readUShort(), reader.readUShort())
             }
         surfaceEdges =
-            readRecords(
-                bytes,
+            bytes.readRecords(
                 lump(lumps, BspLump.SurfaceEdges),
                 SURFACE_EDGE_SIZE,
                 "surfedges",
@@ -106,7 +104,7 @@ class Bsp(bytes: ByteArray) {
                 reader.readInt()
             }
         models =
-            readRecords(bytes, lump(lumps, BspLump.Models), MODEL_SIZE, "models") { reader ->
+            bytes.readRecords(lump(lumps, BspLump.Models), MODEL_SIZE, "models") { reader ->
                 val minimum = Vector3(reader.readFloat(), reader.readFloat(), reader.readFloat())
                 val maximum = Vector3(reader.readFloat(), reader.readFloat(), reader.readFloat())
                 val origin = Vector3(reader.readFloat(), reader.readFloat(), reader.readFloat())
@@ -311,19 +309,18 @@ class Bsp(bytes: ByteArray) {
     }
 }
 
-private fun readEntities(bytes: ByteArray, range: LumpRange): List<Bsp.Entity> {
+private fun ByteArray.readEntities(range: LumpRange): List<Bsp.Entity> {
     if (range.length == 0) return emptyList()
     if (range.length > MAX_ENTITY_BYTES)
         throw AssetException("invalid BSP30: entity lump has ${range.length} bytes")
-    val raw = bytes.copyOfRange(range.offset, range.end)
+    val raw = copyOfRange(range.offset, range.end)
     val terminator = raw.indexOf(0.toByte())
     if (terminator == -1) throw AssetException("invalid BSP30: entity lump is not NUL terminated")
     val text = String(raw, 0, terminator, Charsets.ISO_8859_1)
     return EntityText(text).parse()
 }
 
-private fun <T> readRecords(
-    bytes: ByteArray,
+private fun <T> ByteArray.readRecords(
     range: LumpRange,
     stride: Int,
     label: String,
@@ -336,16 +333,16 @@ private fun <T> readRecords(
     }
     val count = range.length / stride
     if (count > MAX_RECORDS) throw AssetException("invalid BSP30: $label lump has $count records")
-    val reader = BinaryReader(bytes, start = range.offset, limit = range.end)
+    val reader = BinaryReader(this, start = range.offset, limit = range.end)
     return List(count) { read(reader) }
 }
 
-private fun readTextures(bytes: ByteArray, range: LumpRange): List<Bsp.Texture> {
+private fun ByteArray.readTextures(range: LumpRange): List<Bsp.Texture> {
     if (range.length == 0) return emptyList()
     if (range.length < 4) throw AssetException("invalid BSP30: texture lump is truncated")
     val start = range.offset
     val end = range.end
-    val reader = BinaryReader(bytes, start = start, limit = end)
+    val reader = BinaryReader(this, start = start, limit = end)
     val count = reader.readInt()
     if (count !in 0..MAX_TEXTURES) throw AssetException("invalid BSP30: texture count $count")
     val directoryEnd = start.toLong() + 4L + count.toLong() * 4L
@@ -373,14 +370,12 @@ private fun readTextures(bytes: ByteArray, range: LumpRange): List<Bsp.Texture> 
                 .minOrNull()
                 ?.coerceAtMost(end.toLong()) ?: end.toLong()
         val (name, width, height, offsets1) =
-            readMipTextureHeader(bytes, textureStart.toInt(), textureEnd.toInt())
+            readMipTextureHeader(textureStart.toInt(), textureEnd.toInt())
         if (offsets1.all { it == 0 }) {
             textures.add(Bsp.Texture.External(name, width, height))
         } else {
             textures.add(
-                Bsp.Texture.Embedded(
-                    readMipTexture(bytes, textureStart.toInt(), textureEnd.toInt())
-                )
+                Bsp.Texture.Embedded(readMipTexture(textureStart.toInt(), textureEnd.toInt()))
             )
         }
     }

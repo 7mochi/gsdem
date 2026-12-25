@@ -245,7 +245,7 @@ class NetworkDecoder(private val protocol: Protocol) {
 
     private fun updateUserInfo(message: SvcUpdateUserInfo) {
         val info = message.info.toByteArray()
-        val nameBytes = userinfoValue(info, "name".encodeToByteArray())
+        val nameBytes = info.userinfoValue("name".encodeToByteArray())
         if (nameBytes == null) {
             playerMap.remove(message.slot)
             return
@@ -253,7 +253,7 @@ class NetworkDecoder(private val protocol: Protocol) {
 
         val hash = message.hash.toByteArray()
         val zeroHash = hash.isNotEmpty() && hash.all { it == 0.toByte() }
-        val bot = zeroHash || userinfoValue(info, "*bot".encodeToByteArray()) != null
+        val bot = zeroHash || info.userinfoValue("*bot".encodeToByteArray()) != null
 
         val previous = playerMap[message.slot]
         playerMap[message.slot] =
@@ -264,11 +264,11 @@ class NetworkDecoder(private val protocol: Protocol) {
                 bot,
                 previous?.frags ?: 0,
                 previous?.deaths ?: 0,
-                userinfoString(info, "team") ?: previous?.team,
+                info.userinfoString("team") ?: previous?.team,
                 previous?.teamNumber ?: 0,
-                userinfoString(info, "model") ?: previous?.model,
-                userinfoInt(info, "topcolor") ?: previous?.topColor,
-                userinfoInt(info, "bottomcolor") ?: previous?.bottomColor,
+                info.userinfoString("model") ?: previous?.model,
+                info.userinfoInt("topcolor") ?: previous?.topColor,
+                info.userinfoInt("bottomcolor") ?: previous?.bottomColor,
             )
     }
 
@@ -317,22 +317,22 @@ class NetworkDecoder(private val protocol: Protocol) {
 
         status =
             status.copy(
-                health = clientValue(client, schema, "health")?.toInt() ?: status.health,
-                weapons = clientValue(client, schema, "weapons") ?: status.weapons,
-                weaponId = clientValue(client, schema, "m_iId")?.toInt() ?: status.weaponId,
-                viewModel = clientValue(client, schema, "viewmodel")?.toInt() ?: status.viewModel,
+                health = client.clientValue(schema, "health")?.toInt() ?: status.health,
+                weapons = client.clientValue(schema, "weapons") ?: status.weapons,
+                weaponId = client.clientValue(schema, "m_iId")?.toInt() ?: status.weaponId,
+                viewModel = client.clientValue(schema, "viewmodel")?.toInt() ?: status.viewModel,
                 ammo =
                     Ammo(
                         shells =
-                            clientValue(client, schema, "ammo_shells")?.toInt()
+                            client.clientValue(schema, "ammo_shells")?.toInt()
                                 ?: status.ammo.shells,
                         bullets =
-                            clientValue(client, schema, "ammo_nails")?.toInt()
+                            client.clientValue(schema, "ammo_nails")?.toInt()
                                 ?: status.ammo.bullets,
                         cells =
-                            clientValue(client, schema, "ammo_cells")?.toInt() ?: status.ammo.cells,
+                            client.clientValue(schema, "ammo_cells")?.toInt() ?: status.ammo.cells,
                         rockets =
-                            clientValue(client, schema, "ammo_rockets")?.toInt()
+                            client.clientValue(schema, "ammo_rockets")?.toInt()
                                 ?: status.ammo.rockets,
                     ),
             )
@@ -360,7 +360,7 @@ class NetworkDecoder(private val protocol: Protocol) {
             }
             "Battery" -> {
                 if (body.size >= 2) {
-                    status = status.copy(armor = shortAt(body, 0))
+                    status = status.copy(armor = body.shortAt(0))
                 }
             }
             "ScoreInfo" -> applyScoreInfo(body)
@@ -382,11 +382,11 @@ class NetworkDecoder(private val protocol: Protocol) {
         val entity = body[0].toInt() and 0xFF
         if (entity == 0) return
         val slot = entity - 1
-        val frags = shortAt(body, 1)
-        val deaths = shortAt(body, 3)
+        val frags = body.shortAt(1)
+        val deaths = body.shortAt(3)
         val teamNumber =
             if (body.size >= 9) {
-                shortAt(body, 7).coerceIn(0, 255)
+                body.shortAt(7).coerceIn(0, 255)
             } else {
                 scores[slot]?.teamNumber ?: 0
             }
@@ -401,7 +401,7 @@ class NetworkDecoder(private val protocol: Protocol) {
         val end = body.indexOf(0)
         if (end < 0 || body.size < end + 5) return
         val name = body.decodeToString(0, end).lowercase()
-        teamScores[name] = shortAt(body, end + 1) to shortAt(body, end + 3)
+        teamScores[name] = body.shortAt(end + 1) to body.shortAt(end + 3)
     }
 
     private fun applySpectator(body: ByteArray) {
@@ -494,7 +494,7 @@ class NetworkDecoder(private val protocol: Protocol) {
         val schema = schema("event_t")
         val args =
             if (schema != null && update != null) {
-                eventArgs(Delta().applyUpdate(schema, update), schema)
+                Delta().applyUpdate(schema, update).eventArgs(schema)
             } else {
                 EventArgs()
             }
@@ -506,23 +506,6 @@ class NetworkDecoder(private val protocol: Protocol) {
                 args,
                 delay,
             )
-        )
-    }
-
-    private fun eventArgs(state: Delta, schema: DeltaSchema): EventArgs {
-        fun int(name: String): Int = state.value(schema, name)?.asI64()?.toInt() ?: 0
-        fun float(name: String): Float = state.value(schema, name)?.asF64()?.toFloat() ?: 0f
-        return EventArgs(
-            entity = int("entindex"),
-            origin = Vector3(float("origin[0]"), float("origin[1]"), float("origin[2]")),
-            angles = Vector3(float("angles[0]"), float("angles[1]"), float("angles[2]")),
-            ducking = int("ducking"),
-            fparam1 = float("fparam1"),
-            fparam2 = float("fparam2"),
-            iparam1 = int("iparam1"),
-            iparam2 = int("iparam2"),
-            bparam1 = int("bparam1"),
-            bparam2 = int("bparam2"),
         )
     }
 
@@ -610,15 +593,15 @@ class NetworkDecoder(private val protocol: Protocol) {
 
     private fun addChat(sender: PlayerInfo?, text: String, time: Float = Float.fromBits(timeBits)) {
         if (text.isEmpty()) return
-        addBounded(chatLines, ChatMessage(time, sender, text))
+        chatLines.addBounded(ChatMessage(time, sender, text))
     }
 
     private fun addKill(kill: KillNotice) {
-        addBounded(kills, kill)
+        kills.addBounded(kill)
     }
 
     private fun addEvent(event: GameEvent) {
-        addBounded(events, event)
+        events.addBounded(event)
     }
 
     private fun playerForEntity(entity: Int): PlayerInfo? =
@@ -626,9 +609,6 @@ class NetworkDecoder(private val protocol: Protocol) {
 
     private fun cleanText(text: String): String =
         text.trimStart { it.code <= 0x1F || it.code == 0x7F }.trimEnd { it.isWhitespace() }
-
-    private fun clientValue(client: Delta, schema: DeltaSchema, name: String): Long? =
-        client.value(schema, name)?.asI64()
 
     private fun fullEntities(sequence: Long, packet: EntityPacket) {
         val out = ArrayList<EntityState>(packet.updates.size)
@@ -769,9 +749,9 @@ class NetworkDecoder(private val protocol: Protocol) {
     }
 }
 
-private fun <T> addBounded(list: ArrayList<T>, value: T) {
-    if (list.size == MAX_FEED) list.removeAt(0)
-    list.add(value)
+private fun <T> ArrayList<T>.addBounded(value: T) {
+    if (size == MAX_FEED) removeAt(0)
+    add(value)
 }
 
 private data class PlayerScore(
@@ -786,44 +766,64 @@ private data class ClientEntry(
     val weapons: List<Delta?>,
 )
 
-private fun userinfoString(info: ByteArray, key: String): String? =
-    userinfoValue(info, key.encodeToByteArray())?.decodeToString()?.takeIf { it.isNotEmpty() }
+private fun ByteArray.userinfoString(key: String): String? =
+    userinfoValue(key.encodeToByteArray())?.decodeToString()?.takeIf { it.isNotEmpty() }
 
-private fun userinfoInt(info: ByteArray, key: String): Int? =
-    userinfoValue(info, key.encodeToByteArray())?.decodeToString()?.trim()?.toIntOrNull()
+private fun ByteArray.userinfoInt(key: String): Int? =
+    userinfoValue(key.encodeToByteArray())?.decodeToString()?.trim()?.toIntOrNull()
 
-private fun shortAt(bytes: ByteArray, offset: Int): Int =
-    ((bytes[offset].toInt() and 0xFF) or ((bytes[offset + 1].toInt() and 0xFF) shl 8))
+private fun ByteArray.shortAt(offset: Int): Int =
+    ((this[offset].toInt() and 0xFF) or ((this[offset + 1].toInt() and 0xFF) shl 8))
         .toShort()
         .toInt()
 
-private fun userinfoValue(info: ByteArray, key: ByteArray): ByteArray? {
+private fun ByteArray.userinfoValue(key: ByteArray): ByteArray? {
     var index = 0
-    if (info.firstOrNull() == '\\'.code.toByte()) index = 1
+    if (firstOrNull() == '\\'.code.toByte()) index = 1
 
-    while (index < info.size) {
+    while (index < size) {
         val keyStart = index
-        while (index < info.size && info[index] != '\\'.code.toByte()) index++
+        while (index < size && this[index] != '\\'.code.toByte()) index++
         val keyEnd = index
-        if (index >= info.size) return null
+        if (index >= size) return null
         index++
 
         val valueStart = index
-        while (index < info.size && info[index] != '\\'.code.toByte()) index++
+        while (index < size && this[index] != '\\'.code.toByte()) index++
         val valueEnd = index
-        if (index < info.size) index++
+        if (index < size) index++
 
         if (keyEnd - keyStart == key.size) {
             var same = true
             for (i in key.indices) {
-                if (info[keyStart + i] != key[i]) {
+                if (this[keyStart + i] != key[i]) {
                     same = false
                     break
                 }
             }
-            if (same) return info.copyOfRange(valueStart, valueEnd)
+            if (same) return copyOfRange(valueStart, valueEnd)
         }
     }
 
     return null
 }
+
+private fun Delta.eventArgs(schema: DeltaSchema): EventArgs {
+    fun int(name: String): Int = value(schema, name)?.asI64()?.toInt() ?: 0
+    fun float(name: String): Float = value(schema, name)?.asF64()?.toFloat() ?: 0f
+    return EventArgs(
+        entity = int("entindex"),
+        origin = Vector3(float("origin[0]"), float("origin[1]"), float("origin[2]")),
+        angles = Vector3(float("angles[0]"), float("angles[1]"), float("angles[2]")),
+        ducking = int("ducking"),
+        fparam1 = float("fparam1"),
+        fparam2 = float("fparam2"),
+        iparam1 = int("iparam1"),
+        iparam2 = int("iparam2"),
+        bparam1 = int("bparam1"),
+        bparam2 = int("bparam2"),
+    )
+}
+
+private fun Delta.clientValue(schema: DeltaSchema, name: String): Long? =
+    value(schema, name)?.asI64()

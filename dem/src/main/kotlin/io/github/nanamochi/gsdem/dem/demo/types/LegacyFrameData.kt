@@ -49,22 +49,22 @@ data class LegacyRefParams(val snapshot: ByteString) : FrameData {
     }
 
     /** Player origin from floats 0..8. */
-    fun playerOrigin(): Vector3 = readVec3Le(snapshot, 0)
+    fun playerOrigin(): Vector3 = snapshot.readVec3Le(0)
 
     /**
      * Eye height above [playerOrigin] from float 12. The WON client uses 28 when standing and 12
      * when crouched.
      */
-    fun viewHeight(): Float = readFloatLe(snapshot, 12)
+    fun viewHeight(): Float = snapshot.readFloatLe(12)
 
     /** Aim angles from floats 20..28, before view punch is applied. */
-    fun viewAngles(): Vector3 = readVec3Le(snapshot, 20)
+    fun viewAngles(): Vector3 = snapshot.readVec3Le(20)
 
     /** View punch angles from floats 32..40. */
-    fun punchAngle(): Vector3 = readVec3Le(snapshot, 32)
+    fun punchAngle(): Vector3 = snapshot.readVec3Le(32)
 
     /** Field of view from float 52, or null when unset. */
-    fun fov(): Float? = readFloatLe(snapshot, 52).takeIf { it.isFinite() && it > 0f }
+    fun fov(): Float? = snapshot.readFloatLe(52).takeIf { it.isFinite() && it > 0f }
 }
 
 /** Demo protocol 4 128-byte buffer record for [LegacyFrameType.Buffer] (7). */

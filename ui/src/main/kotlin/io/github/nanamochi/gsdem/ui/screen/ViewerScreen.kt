@@ -16,9 +16,9 @@ import java.nio.file.Path
 class ViewerScreen(install: Path, demo: Path) : ScreenAdapter() {
     private val background = Color(0.08f, 0.08f, 0.1f, 1f)
     private val simulation = Simulation(demo)
-    private val content = openContent(install, simulation.header)
-    private val renderer = openRenderer(content, simulation.header)
-    private val hud = Hud(content, isHalfLifeOrAg(simulation.header))
+    private val content = simulation.header.openContent(install)
+    private val renderer = simulation.header.openRenderer(content)
+    private val hud = Hud(content, simulation.header.isHalfLifeOrAg())
     private var elapsed = 0.0
     private var reportedStop = false
 
@@ -57,20 +57,20 @@ class ViewerScreen(install: Path, demo: Path) : ScreenAdapter() {
     }
 }
 
-private fun isHalfLifeOrAg(header: Header): Boolean =
-    header.gameDirectory.trim().lowercase() in setOf("valve", "ag")
+private fun Header.isHalfLifeOrAg(): Boolean =
+    gameDirectory.trim().lowercase() in setOf("valve", "ag")
 
-private fun openContent(install: Path, header: Header): GameContent {
-    val gameDirectory = header.gameDirectory.trim()
-    require(gameDirectory.isNotEmpty()) { "demo header has no game directory" }
+private fun Header.openContent(install: Path): GameContent {
+    val game = gameDirectory.trim()
+    require(game.isNotEmpty()) { "demo header has no game directory" }
 
-    return GameContent(install, gameDirectory)
+    return GameContent(install, game)
 }
 
-private fun openRenderer(content: GameContent, header: Header): BspWorldRenderer {
-    val mapName = header.mapName.trim()
-    require(mapName.isNotEmpty()) { "demo header has no map name" }
-    val bsp = Bsp(content.read("maps/$mapName.bsp"))
+private fun Header.openRenderer(content: GameContent): BspWorldRenderer {
+    val map = mapName.trim()
+    require(map.isNotEmpty()) { "demo header has no map name" }
+    val bsp = Bsp(content.read("maps/$map.bsp"))
 
     return BspWorldRenderer(
         bsp = bsp,

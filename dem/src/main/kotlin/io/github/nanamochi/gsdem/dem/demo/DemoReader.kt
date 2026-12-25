@@ -40,7 +40,7 @@ class DemoReader(private val bytes: ByteArray) {
     init {
         header = parseDemoHeader(bytes, fileLength)
         headerLength = header.headerSize
-        demoInfoLength = selectDemoInfoLength(header)
+        demoInfoLength = header.demoInfoLength()
         entries = parseDirectory()
     }
 
@@ -151,20 +151,6 @@ class DemoReader(private val bytes: ByteArray) {
     /** Reads every frame of directory entry [entryIndex] into memory. */
     fun readFrames(entryIndex: Int): List<LocatedFrame> = frames(entryIndex).toList()
 
-    private fun selectDemoInfoLength(header: Header): Int =
-        when {
-            header.demoProtocol == 4 -> 0
-            header.networkProtocol < 45 -> PRE_45_DEMO_INFO_SIZE
-            else -> DEMO_INFO_SIZE
-        }
-
-    private fun readCString(reader: BinaryReader, length: Int): String {
-        val raw = reader.readBytes(length)
-        val end = raw.indexOf(0.toByte())
-
-        return raw.copyOfRange(0, if (end == -1) raw.size else end).decodeToString()
-    }
-
     private fun parseDirectory(): List<DirectoryEntry> {
         val offset = header.directoryOffset
         if (offset == 0) {
@@ -198,7 +184,7 @@ class DemoReader(private val bytes: ByteArray) {
         val entries = ArrayList<DirectoryEntry>(count)
         repeat(count) {
             val entryType = reader.readInt()
-            val description = readCString(reader, DESCRIPTION_SIZE)
+            val description = reader.readCString(DESCRIPTION_SIZE)
             val flags = reader.readInt()
             val cdTrack = reader.readInt()
             val trackTimeBits = reader.readInt()
@@ -249,7 +235,7 @@ class DemoReader(private val bytes: ByteArray) {
                     viewAngles[i] = reader.readFloat()
                     viewOrigin[i] = reader.readFloat()
                 }
-                val message = readSized(reader, "network message", MAX_NETWORK_MESSAGE)
+                val message = reader.readSized("network message", MAX_NETWORK_MESSAGE)
                 LegacyNetwork(
                     Vector3(viewAngles[0], viewAngles[1], viewAngles[2]),
                     Vector3(viewOrigin[0], viewOrigin[1], viewOrigin[2]),
@@ -260,7 +246,7 @@ class DemoReader(private val bytes: ByteArray) {
             LegacyFrameType.NetworkSequence ->
                 LegacySequence(List(LEGACY_SEQUENCE_SIZE) { reader.readInt() })
             LegacyFrameType.EmptyRecord -> LegacyEmptyRecord
-            LegacyFrameType.ConsoleCommand -> ConsoleCommand(readCommand(reader))
+            LegacyFrameType.ConsoleCommand -> ConsoleCommand(reader.readCommand())
             LegacyFrameType.RefParams -> LegacyRefParams(reader.readBytes(LEGACY_REF_PARAMS_SIZE))
             LegacyFrameType.Buffer -> LegacyBuffer(reader.readBytes(LEGACY_BUFFER_SIZE))
             LegacyFrameType.NextSection -> NextSection
@@ -273,15 +259,15 @@ class DemoReader(private val bytes: ByteArray) {
             FrameType.Network -> {
                 val demoInfo = reader.readBytes(demoInfoLength)
                 val sequence = List(7) { reader.readInt() }
-                val message = readSized(reader, "network message", MAX_NETWORK_MESSAGE)
+                val message = reader.readSized("network message", MAX_NETWORK_MESSAGE)
                 NetworkMessage(demoInfo, sequence, message)
             }
             FrameType.DemoStart -> DemoStart
-            FrameType.ConsoleCommand -> ConsoleCommand(readCommand(reader))
+            FrameType.ConsoleCommand -> ConsoleCommand(reader.readCommand())
             FrameType.ClientData ->
                 ClientData(
-                    readVec3(reader),
-                    readVec3(reader),
+                    reader.readVec3(),
+                    reader.readVec3(),
                     reader.readInt(),
                     reader.readFloat(),
                 )
@@ -294,9 +280,9 @@ class DemoReader(private val bytes: ByteArray) {
                     EventArgs(
                         reader.readInt(),
                         reader.readInt(),
-                        readVec3(reader),
-                        readVec3(reader),
-                        readVec3(reader),
+                        reader.readVec3(),
+                        reader.readVec3(),
+                        reader.readVec3(),
                         reader.readInt(),
                         reader.readFloat(),
                         reader.readFloat(),
@@ -309,30 +295,43 @@ class DemoReader(private val bytes: ByteArray) {
             FrameType.WeaponAnim -> WeaponAnimation(reader.readInt(), reader.readInt())
             FrameType.Sound -> {
                 val channel = reader.readInt()
-                val sample = readSized(reader, "sound sample", MAX_SOUND_SAMPLE)
+                val sample = reader.readSized("sound sample", MAX_SOUND_SAMPLE)
                 val attenuation = reader.readFloat()
                 val volume = reader.readFloat()
                 val flags = reader.readInt()
                 val pitch = reader.readInt()
                 Sound(channel, sample, attenuation, volume, flags, pitch)
             }
-            FrameType.DemoBuffer -> DemoBuffer(readSized(reader, "demo buffer", MAX_DEMO_BUFFER))
+            FrameType.DemoBuffer -> DemoBuffer(reader.readSized("demo buffer", MAX_DEMO_BUFFER))
             null -> throw DemoFormatException("unknown frame type $type")
         }
+}
 
-    private fun readVec3(reader: BinaryReader): Vector3 =
-        Vector3(reader.readFloat(), reader.readFloat(), reader.readFloat())
-
-    private fun readCommand(reader: BinaryReader): String {
-        val raw = reader.readBytes(CONSOLE_COMMAND_SIZE)
-        val end = raw.indexOf(0.toByte())
-        return raw.copyOfRange(0, if (end == -1) raw.size else end).decodeToString()
+private fun Header.demoInfoLength(): Int =
+    when {
+        demoProtocol == 4 -> 0
+        networkProtocol < 45 -> PRE_45_DEMO_INFO_SIZE
+        else -> DEMO_INFO_SIZE
     }
 
-    private fun readSized(reader: BinaryReader, field: String, limit: Int): ByteArray {
-        val length = reader.readInt()
-        if (length < 0) throw DemoFormatException("negative $field length $length")
-        if (length > limit) throw DemoFormatException("$field length $length exceeds limit $limit")
-        return reader.readBytes(length)
-    }
+private fun BinaryReader.readCString(length: Int): String {
+    val raw = readBytes(length)
+    val end = raw.indexOf(0.toByte())
+
+    return raw.copyOfRange(0, if (end == -1) raw.size else end).decodeToString()
+}
+
+private fun BinaryReader.readVec3(): Vector3 = Vector3(readFloat(), readFloat(), readFloat())
+
+private fun BinaryReader.readCommand(): String {
+    val raw = readBytes(CONSOLE_COMMAND_SIZE)
+    val end = raw.indexOf(0.toByte())
+    return raw.copyOfRange(0, if (end == -1) raw.size else end).decodeToString()
+}
+
+private fun BinaryReader.readSized(field: String, limit: Int): ByteArray {
+    val length = readInt()
+    if (length < 0) throw DemoFormatException("negative $field length $length")
+    if (length > limit) throw DemoFormatException("$field length $length exceeds limit $limit")
+    return readBytes(length)
 }

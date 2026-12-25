@@ -18,8 +18,8 @@ fun readResources(reader: BinaryReader): NetMessage {
         val downloadSize = reader.readBits(24)
         val flags = reader.readBits(3).toInt()
 
-        val md5 = if (flags and 4 != 0) readBitBytes(reader, 16) else null
-        val reserved = if (reader.readBit()) readBitBytes(reader, 32) else null
+        val md5 = if (flags and 4 != 0) reader.readBitBytes(16) else null
+        val reserved = if (reader.readBit()) reader.readBitBytes(32) else null
 
         resources.add(
             Resource(ResourceType.from(kind), name, index, downloadSize, flags, md5, reserved)
@@ -46,8 +46,8 @@ fun readResources(reader: BinaryReader): NetMessage {
     return SvcResourceList(resources, consistency)
 }
 
-private fun readBitBytes(reader: BinaryReader, count: Int): ByteArray =
-    ByteArray(count) { reader.readBits(8).toInt().toByte() }
+private fun BinaryReader.readBitBytes(count: Int): ByteArray =
+    ByteArray(count) { readBits(8).toInt().toByte() }
 
 fun readResourceListV27(reader: BinaryReader): LegacySvcResourceList {
     var total = 0

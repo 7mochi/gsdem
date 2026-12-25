@@ -95,8 +95,8 @@ fun parseDemoHeader(
         val networkProtocol = reader.readInt()
         val mapLen = if (length == LEGACY_HEADER_SIZE) LEGACY_MAP_NAME_SIZE else MAP_NAME_SIZE
         val gameLen = if (length == LEGACY_HEADER_SIZE) LEGACY_GAME_DIR_SIZE else GAME_DIR_SIZE
-        val mapName = readHeaderCString(reader, mapLen)
-        val gameDir = readHeaderCString(reader, gameLen)
+        val mapName = reader.readHeaderCString(mapLen)
+        val gameDir = reader.readHeaderCString(gameLen)
         val mapChecksum = reader.readUInt()
         val directoryOffset = reader.readInt()
         val candidate =
@@ -123,11 +123,8 @@ fun parseDemoHeader(
     throw failure ?: DemoFormatException("could not read the demo header")
 }
 
-private fun readHeaderCString(
-    reader: BinaryReader,
-    length: Int,
-): String {
-    val raw = reader.readBytes(length)
+private fun BinaryReader.readHeaderCString(length: Int): String {
+    val raw = readBytes(length)
     val end = raw.indexOf(0.toByte())
     return raw.copyOfRange(0, if (end == -1) raw.size else end).decodeToString()
 }

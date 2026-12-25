@@ -21,26 +21,26 @@ internal val TAG_COLORS =
         Color(1f, 1f, 1f, 1f),
     )
 
-internal fun scaled(color: Color, brightness: Float): Color {
+internal fun Color.scaled(brightness: Float): Color {
     val factor = brightness.coerceIn(0f, 255f) / 255f
     fun scale(channel: Float): Float =
         (channel * factor * 255f).roundToInt().coerceIn(0, 255) / 255f
 
-    return Color(scale(color.r), scale(color.g), scale(color.b), 1f)
+    return Color(scale(r), scale(g), scale(b), 1f)
 }
 
-internal fun teamColor(team: String?): Color =
-    when (team?.trim()?.lowercase().orEmpty()) {
+internal fun String?.teamColor(): Color =
+    when (this?.trim()?.lowercase().orEmpty()) {
         "blue" -> Color(153f / 255f, 204f / 255f, 1f, 1f)
         "red" -> Color(1f, 64f / 255f, 64f / 255f, 1f)
         "" -> Color(1f, 179f / 255f, 0f, 1f)
         else -> Color(204f / 255f, 204f / 255f, 204f / 255f, 1f)
     }
 
-internal fun dimmed(color: Color): Color {
+internal fun Color.dimmed(): Color {
     fun scale(channel: Float): Float = ((channel * 255f).roundToInt() * 135 / 255) / 255f
 
-    return Color(scale(color.r), scale(color.g), scale(color.b), 1f)
+    return Color(scale(r), scale(g), scale(b), 1f)
 }
 
 private val MINI_TEAM_COLORS =
@@ -52,5 +52,5 @@ private val MINI_TEAM_COLORS =
         Color(145f / 255f, 215f / 255f, 140f / 255f, 1f),
     )
 
-internal fun miniTeamColor(number: Int): Color =
-    MINI_TEAM_COLORS[Math.floorMod(number, MINI_TEAM_COLORS.size)]
+internal fun Int.miniTeamColor(): Color =
+    MINI_TEAM_COLORS[Math.floorMod(this, MINI_TEAM_COLORS.size)]

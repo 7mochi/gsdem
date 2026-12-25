@@ -42,7 +42,7 @@ class Wad(private val bytes: ByteArray) {
             val type = entryReader.readUByte()
             val compression = entryReader.readUByte()
             entryReader.readUShort()
-            val name = readName(entryReader.readBytes(16))
+            val name = entryReader.readBytes(16).readName()
             if (offset < 0 || size < 0 || offset.toLong() + size.toLong() > bytes.size) {
                 throw AssetException("invalid WAD3: entry $index ($name) is outside the archive")
             }
@@ -68,7 +68,7 @@ class Wad(private val bytes: ByteArray) {
             )
         }
 
-        return readMipTexture(bytes, entry.offset, entry.offset + entry.size)
+        return bytes.readMipTexture(entry.offset, entry.offset + entry.size)
     }
 
     /** A WAD3 directory entry. */
@@ -160,13 +160,13 @@ internal data class MipTextureHeader(
     val offsets: IntArray,
 )
 
-internal fun readMipTextureHeader(bytes: ByteArray, start: Int, end: Int): MipTextureHeader {
-    if (start < 0 || end > bytes.size || start > end || end - start < MIP_HEADER_SIZE) {
+internal fun ByteArray.readMipTextureHeader(start: Int, end: Int): MipTextureHeader {
+    if (start < 0 || end > size || start > end || end - start < MIP_HEADER_SIZE) {
         throw AssetException("invalid miptex: $start..$end is shorter than a miptex header")
     }
 
-    val reader = BinaryReader(bytes, start = start, limit = end)
-    val name = readName(reader.readBytes(16))
+    val reader = BinaryReader(this, start = start, limit = end)
+    val name = reader.readBytes(16).readName()
     val width = reader.readInt()
     val height = reader.readInt()
     if (width <= 0 || height <= 0 || width > MAX_TEXTURE_SIDE || height > MAX_TEXTURE_SIDE) {
@@ -181,8 +181,8 @@ internal fun readMipTextureHeader(bytes: ByteArray, start: Int, end: Int): MipTe
     return MipTextureHeader(name, width, height, offsets)
 }
 
-internal fun readMipTexture(bytes: ByteArray, start: Int, end: Int): MipTexture {
-    val (name, width, height, offsets) = readMipTextureHeader(bytes, start, end)
+internal fun ByteArray.readMipTexture(start: Int, end: Int): MipTexture {
+    val (name, width, height, offsets) = readMipTextureHeader(start, end)
     if (offsets.all { it == 0 })
         throw AssetException("invalid miptex: $name has no embedded mipmaps")
     if (offsets.any { it == 0 }) throw AssetException("invalid miptex: $name mixes mipmap storage")
@@ -205,7 +205,7 @@ internal fun readMipTexture(bytes: ByteArray, start: Int, end: Int): MipTexture 
     val paletteSizeAt = start.toLong() + offsets[3].toLong() + levels[3].toLong()
     if (paletteSizeAt + 2 > end) throw AssetException("invalid miptex: $name has no palette")
 
-    val paletteReader = BinaryReader(bytes, start = paletteSizeAt.toInt(), limit = end)
+    val paletteReader = BinaryReader(this, start = paletteSizeAt.toInt(), limit = end)
     val colours = paletteReader.readUShort()
     if (colours !in 1..MAX_PALETTE_COLOURS) {
         throw AssetException("invalid miptex: $name has $colours palette colours")
@@ -216,18 +216,18 @@ internal fun readMipTexture(bytes: ByteArray, start: Int, end: Int): MipTexture 
     if (paletteEnd > end)
         throw AssetException("invalid miptex: $name has a palette outside the entry")
 
-    val pixels = bytes.copyOfRange(start + offsets[0], start + offsets[0] + levels[0])
+    val pixels = copyOfRange(start + offsets[0], start + offsets[0] + levels[0])
 
     return MipTexture(
         name = name,
         width = width,
         height = height,
         indices = pixels,
-        palette = Palette(bytes.copyOfRange(paletteAt, paletteEnd.toInt())),
+        palette = Palette(copyOfRange(paletteAt, paletteEnd.toInt())),
     )
 }
 
-private fun readName(raw: ByteArray): String {
-    val end = raw.indexOf(0.toByte()).let { if (it == -1) raw.size else it }
-    return String(raw, 0, end, Charsets.ISO_8859_1)
+private fun ByteArray.readName(): String {
+    val end = indexOf(0.toByte()).let { if (it == -1) size else it }
+    return String(this, 0, end, Charsets.ISO_8859_1)
 }

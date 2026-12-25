@@ -23,9 +23,9 @@ data class ContentSource(val label: String, val directory: Path)
 class GameContent private constructor(val sources: List<ContentSource>) {
     /** Finds [name] in the first folder that has it, or returns null. */
     fun find(name: String): Path? {
-        val parts = components(name)
+        val parts = name.components()
         for (source in sources) {
-            val path = findIn(source.directory, parts)
+            val path = source.directory.findIn(parts)
             if (path != null) return path
         }
 
@@ -56,7 +56,7 @@ class GameContent private constructor(val sources: List<ContentSource>) {
         install: Path,
         game: String,
         options: ContentOptions = ContentOptions(),
-    ) : this(sourcesIn(install, game, options) { name -> name })
+    ) : this(install.sourcesIn(game, options) { name -> name })
 
     /** Searches each install in order for [game] and any folders selected by [options]. */
     constructor(
@@ -65,26 +65,25 @@ class GameContent private constructor(val sources: List<ContentSource>) {
         options: ContentOptions = ContentOptions(),
     ) : this(
         installs.flatMapIndexed { index, install ->
-            sourcesIn(install, game, options) { name ->
+            install.sourcesIn(game, options) { name ->
                 if (index == 0) name else install.resolve(name).toString()
             }
         }
     )
 }
 
-private fun sourcesIn(
-    install: Path,
+private fun Path.sourcesIn(
     game: String,
     options: ContentOptions,
     label: (String) -> String,
 ): List<ContentSource> {
-    val base = oneComponent(game, "game folder")
-    val language = options.language?.let { oneComponent(it, "language folder") }
+    val base = game.oneComponent("game folder")
+    val language = options.language?.oneComponent("language folder")
     val games = buildList {
         add(base)
-        entryName(install, base)?.let { baseFolder ->
-            fallbackDir(install.resolve(baseFolder))?.let { fallback ->
-                val valid = oneComponent(fallback, "fallback_dir")
+        entryName(base)?.let { baseFolder ->
+            resolve(baseFolder).fallbackDir()?.let { fallback ->
+                val valid = fallback.oneComponent("fallback_dir")
                 if (none { it.equals(valid, ignoreCase = true) }) add(valid)
             }
         }
@@ -102,8 +101,8 @@ private fun sourcesIn(
         }
 
         for (folder in folders) {
-            val entry = entryName(install, folder) ?: continue
-            val directory = install.resolve(entry)
+            val entry = entryName(folder) ?: continue
+            val directory = resolve(entry)
             if (Files.isDirectory(directory)) {
                 sources.add(ContentSource(label(entry), directory))
             }
@@ -113,18 +112,18 @@ private fun sourcesIn(
     return sources
 }
 
-private fun findIn(root: Path, parts: List<String>): Path? {
-    var current = root
+private fun Path.findIn(parts: List<String>): Path? {
+    var current = this
     for (part in parts) {
-        val match = entryName(current, part) ?: return null
+        val match = current.entryName(part) ?: return null
         current = current.resolve(match)
     }
 
     return current.takeIf { Files.isRegularFile(it) }
 }
 
-private fun entryName(directory: Path, name: String): String? {
-    val entries = listDirectory(directory) ?: return null
+private fun Path.entryName(name: String): String? {
+    val entries = listDirectory() ?: return null
     if (name in entries) return name
 
     val matches = entries.filter { it.equals(name, ignoreCase = true) }
@@ -138,9 +137,9 @@ private fun entryName(directory: Path, name: String): String? {
     }
 }
 
-private fun listDirectory(directory: Path): List<String>? =
+private fun Path.listDirectory(): List<String>? =
     try {
-        Files.list(directory).use { stream ->
+        Files.list(this).use { stream ->
             stream.map { it.fileName.toString() }.toList()
         }
     } catch (_: NoSuchFileException) {
@@ -148,12 +147,12 @@ private fun listDirectory(directory: Path): List<String>? =
     } catch (_: NotDirectoryException) {
         null
     } catch (cause: IOException) {
-        throw AssetException("cannot list $directory: ${cause.message}", cause)
+        throw AssetException("cannot list $this: ${cause.message}", cause)
     }
 
-private fun fallbackDir(gameFolder: Path): String? {
-    val fileName = entryName(gameFolder, "liblist.gam") ?: return null
-    val file = gameFolder.resolve(fileName)
+private fun Path.fallbackDir(): String? {
+    val fileName = entryName("liblist.gam") ?: return null
+    val file = resolve(fileName)
     val text =
         try {
             Files.readAllBytes(file).decodeToString()
@@ -171,11 +170,11 @@ private fun fallbackDir(gameFolder: Path): String? {
     return null
 }
 
-private fun components(name: String): List<String> {
-    val normalized = name.replace('\\', '/')
+private fun String.components(): List<String> {
+    val normalized = replace('\\', '/')
     if (normalized.isEmpty()) throw AssetException("empty asset name")
     if (normalized.startsWith("/") || normalized.contains(':')) {
-        throw AssetException("asset name $name is outside the game folders")
+        throw AssetException("asset name $this is outside the game folders")
     }
     if (normalized.contains('\u0000')) {
         throw AssetException("asset name contains a NUL character")
@@ -183,15 +182,15 @@ private fun components(name: String): List<String> {
 
     val parts = normalized.split('/')
     if (parts.any { it.isEmpty() || it == "." || it == ".." }) {
-        throw AssetException("asset name $name escapes the game folders")
+        throw AssetException("asset name $this escapes the game folders")
     }
 
     return parts
 }
 
-private fun oneComponent(name: String, label: String): String {
-    val parts = components(name)
-    if (parts.size != 1) throw AssetException("$label $name has more than one component")
+private fun String.oneComponent(label: String): String {
+    val parts = components()
+    if (parts.size != 1) throw AssetException("$label $this has more than one component")
 
     return parts[0]
 }

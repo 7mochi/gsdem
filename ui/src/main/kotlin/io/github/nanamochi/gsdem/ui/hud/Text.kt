@@ -4,23 +4,19 @@ import com.badlogic.gdx.graphics.Color
 
 internal data class TextPart(val text: String, val color: Color)
 
-internal fun colorize(
-    text: String,
-    base: Color,
-    tags: Boolean,
-): List<TextPart> {
-    if (!tags) return if (text.isEmpty()) emptyList() else listOf(TextPart(text, base))
+internal fun String.colorize(base: Color, tags: Boolean): List<TextPart> {
+    if (!tags) return if (isEmpty()) emptyList() else listOf(TextPart(this, base))
 
     val parts = ArrayList<TextPart>()
     val part = StringBuilder()
 
     var color = base
     var index = 0
-    while (index < text.length) {
-        val current = text[index]
+    while (index < length) {
+        val current = this[index]
         val digit =
-            if (current == '^' && index + 1 < text.length) {
-                val next = text[index + 1]
+            if (current == '^' && index + 1 < length) {
+                val next = this[index + 1]
                 if (next in '0'..'9') next - '0' else null
             } else {
                 null
@@ -44,30 +40,29 @@ internal fun colorize(
     return parts
 }
 
-internal fun colorizeWithName(
-    text: String,
+internal fun String.colorizeWithName(
     base: Color,
     name: String?,
     nameColor: Color,
     tags: Boolean,
 ): List<TextPart> {
-    if (name.isNullOrEmpty()) return colorize(text, base, tags)
+    if (name.isNullOrEmpty()) return colorize(base, tags)
 
-    val at = text.indexOf(name)
-    if (at < 0) return colorize(text, base, tags)
+    val at = indexOf(name)
+    if (at < 0) return colorize(base, tags)
 
     val parts = ArrayList<TextPart>()
-    parts.addAll(colorize(text.substring(0, at), base, tags))
-    parts.addAll(colorize(text.substring(at, at + name.length), nameColor, tags))
-    parts.addAll(colorize(text.substring(at + name.length), base, tags))
+    parts.addAll(substring(0, at).colorize(base, tags))
+    parts.addAll(substring(at, at + name.length).colorize(nameColor, tags))
+    parts.addAll(substring(at + name.length).colorize(base, tags))
 
     return parts
 }
 
-internal fun markup(parts: List<TextPart>): String {
+internal fun List<TextPart>.markup(): String {
     val out = StringBuilder()
-    for ([text, color] in parts) {
-        out.append("[#").append(hex(color)).append(']')
+    for ([text, color] in this) {
+        out.append("[#").append(color.hex()).append(']')
         out.append(text.replace("[", "[["))
         out.append("[]")
     }
@@ -75,12 +70,12 @@ internal fun markup(parts: List<TextPart>): String {
     return out.toString()
 }
 
-internal fun plain(parts: List<TextPart>): String = parts.joinToString("") { it.text }
+internal fun List<TextPart>.plain(): String = joinToString("") { it.text }
 
-private fun hex(color: Color): String =
+private fun Color.hex(): String =
     String.format(
         "%02x%02x%02x",
-        (color.r * 255f).toInt(),
-        (color.g * 255f).toInt(),
-        (color.b * 255f).toInt(),
+        (r * 255f).toInt(),
+        (g * 255f).toInt(),
+        (b * 255f).toInt(),
     )

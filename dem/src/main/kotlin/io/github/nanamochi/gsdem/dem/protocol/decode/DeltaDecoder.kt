@@ -19,17 +19,17 @@ fun BinaryReader.readSBits(count: Int): SignMagnitude {
     return SignMagnitude(negative, magnitude)
 }
 
-private fun readFieldValue(reader: BinaryReader, field: DeltaField, timeBaseBits: Int): RawValue =
+private fun BinaryReader.readFieldValue(field: DeltaField, timeBaseBits: Int): RawValue =
     when (field.kind) {
-        DeltaKind.String -> RawValue.Text(reader.readBitString())
-        DeltaKind.TimeWindow8 -> RawValue.TimeWindow(reader.readSBits(8), timeBaseBits)
-        DeltaKind.TimeWindowBig -> RawValue.TimeWindow(reader.readSBits(field.bits), timeBaseBits)
-        DeltaKind.Angle -> RawValue.Unsigned(reader.readBits(field.bits))
+        DeltaKind.String -> RawValue.Text(readBitString())
+        DeltaKind.TimeWindow8 -> RawValue.TimeWindow(readSBits(8), timeBaseBits)
+        DeltaKind.TimeWindowBig -> RawValue.TimeWindow(readSBits(field.bits), timeBaseBits)
+        DeltaKind.Angle -> RawValue.Unsigned(readBits(field.bits))
         else ->
             if (field.signed) {
-                RawValue.Signed(reader.readSBits(field.bits))
+                RawValue.Signed(readSBits(field.bits))
             } else {
-                RawValue.Unsigned(reader.readBits(field.bits))
+                RawValue.Unsigned(readBits(field.bits))
             }
     }
 
@@ -45,7 +45,7 @@ fun parseDelta(reader: BinaryReader, schema: DeltaSchema, timeBaseBits: Int): De
     for ((i, field) in schema.fields.withIndex()) {
         if (i >= 64) break
         if (mask[i / 8] and (1 shl (i % 8)) != 0) {
-            values.add(i to readFieldValue(reader, field, timeBaseBits))
+            values.add(i to reader.readFieldValue(field, timeBaseBits))
         }
     }
 

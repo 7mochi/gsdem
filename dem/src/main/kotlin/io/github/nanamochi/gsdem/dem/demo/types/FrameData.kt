@@ -46,46 +46,46 @@ data class NetworkMessage(
         require(sequence.size == 7) { "sequence info has ${sequence.size} fields" }
     }
 
-    fun timestamp(): Float = readFloatLe(demoInfo, 0)
+    fun timestamp(): Float = demoInfo.readFloatLe(0)
 
-    fun viewOrg(): Vector3 = readVec3Le(demoInfo, 4)
+    fun viewOrg(): Vector3 = demoInfo.readVec3Le(4)
 
-    fun viewAngles(): Vector3 = readVec3Le(demoInfo, 16)
+    fun viewAngles(): Vector3 = demoInfo.readVec3Le(16)
 
-    fun frameTime(): Float = readFloatLe(demoInfo, 64)
+    fun frameTime(): Float = demoInfo.readFloatLe(64)
 
     fun buttons(): Int {
         val bytes = demoInfo
         // Buttons are at byte 266 in the 436-byte block and byte 242 in the 532-byte block.
         val offset = if (bytes.size == DEMO_INFO_SIZE) 266 else 242
-        return readUShortLe(bytes, offset)
+        return bytes.readUShortLe(offset)
     }
 
-    fun intermission(): Int = readIntLe(demoInfo, 72)
+    fun intermission(): Int = demoInfo.readIntLe(72)
 
-    fun paused(): Int = readIntLe(demoInfo, 76)
+    fun paused(): Int = demoInfo.readIntLe(76)
 
-    fun spectator(): Int = readIntLe(demoInfo, 80)
+    fun spectator(): Int = demoInfo.readIntLe(80)
 
-    fun onGround(): Int = readIntLe(demoInfo, 84)
+    fun onGround(): Int = demoInfo.readIntLe(84)
 
-    fun waterLevel(): Int = readIntLe(demoInfo, 88)
+    fun waterLevel(): Int = demoInfo.readIntLe(88)
 
-    fun simVel(): Vector3 = readVec3Le(demoInfo, 92)
+    fun simVel(): Vector3 = demoInfo.readVec3Le(92)
 
-    fun simOrg(): Vector3 = readVec3Le(demoInfo, 104)
+    fun simOrg(): Vector3 = demoInfo.readVec3Le(104)
 
-    fun viewHeight(): Vector3 = readVec3Le(demoInfo, 116)
+    fun viewHeight(): Vector3 = demoInfo.readVec3Le(116)
 
-    fun clViewAngles(): Vector3 = readVec3Le(demoInfo, 132)
+    fun clViewAngles(): Vector3 = demoInfo.readVec3Le(132)
 
-    fun health(): Int = readIntLe(demoInfo, 144)
+    fun health(): Int = demoInfo.readIntLe(144)
 
-    fun maxClients(): Int = readIntLe(demoInfo, 176)
+    fun maxClients(): Int = demoInfo.readIntLe(176)
 
-    fun viewEntity(): Int = readIntLe(demoInfo, 180)
+    fun viewEntity(): Int = demoInfo.readIntLe(180)
 
-    fun playerNum(): Int = readIntLe(demoInfo, 184)
+    fun playerNum(): Int = demoInfo.readIntLe(184)
 
     fun moveVars(): ByteArray {
         val bytes = demoInfo
@@ -180,16 +180,16 @@ data class DemoBuffer(val buffer: ByteString) : FrameData {
     constructor(buffer: ByteArray) : this(ByteString(buffer))
 }
 
-private fun readUShortLe(bytes: ByteString, at: Int): Int =
-    (bytes[at].toInt() and 0xFF) or ((bytes[at + 1].toInt() and 0xFF) shl 8)
+private fun ByteString.readUShortLe(at: Int): Int =
+    (this[at].toInt() and 0xFF) or ((this[at + 1].toInt() and 0xFF) shl 8)
 
-internal fun readIntLe(bytes: ByteString, at: Int): Int =
-    (bytes[at].toInt() and 0xFF) or
-        ((bytes[at + 1].toInt() and 0xFF) shl 8) or
-        ((bytes[at + 2].toInt() and 0xFF) shl 16) or
-        (bytes[at + 3].toInt() shl 24)
+internal fun ByteString.readIntLe(at: Int): Int =
+    (this[at].toInt() and 0xFF) or
+        ((this[at + 1].toInt() and 0xFF) shl 8) or
+        ((this[at + 2].toInt() and 0xFF) shl 16) or
+        (this[at + 3].toInt() shl 24)
 
-internal fun readFloatLe(bytes: ByteString, at: Int): Float = Float.fromBits(readIntLe(bytes, at))
+internal fun ByteString.readFloatLe(at: Int): Float = Float.fromBits(readIntLe(at))
 
-internal fun readVec3Le(bytes: ByteString, at: Int): Vector3 =
-    Vector3(readFloatLe(bytes, at), readFloatLe(bytes, at + 4), readFloatLe(bytes, at + 8))
+internal fun ByteString.readVec3Le(at: Int): Vector3 =
+    Vector3(readFloatLe(at), readFloatLe(at + 4), readFloatLe(at + 8))

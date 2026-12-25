@@ -20,7 +20,7 @@ fun readSound(reader: BinaryReader): SvcSound {
     val soundIndex = reader.readBits(if (flags and 4 != 0) 16 else 8).toInt()
 
     val present = List(3) { reader.readBit() }
-    val origin = List(3) { index -> if (present[index]) readBitCoord(reader) else null }
+    val origin = List(3) { index -> if (present[index]) reader.readBitCoord() else null }
 
     val pitch = if (flags and 8 != 0) reader.readBits(8).toInt() else null
     return SvcSound(flags, volume, attenuation, channel, entity, soundIndex, origin, pitch)
@@ -116,13 +116,13 @@ fun parseStaticSound(body: ByteArray): StaticSound {
     return StaticSound(origin, soundIndex, volume, attenuation, entity, pitch, flags)
 }
 
-private fun readBitCoord(reader: BinaryReader): OriginCoord {
-    val hasInt = reader.readBit()
-    val hasFrac = reader.readBit()
+private fun BinaryReader.readBitCoord(): OriginCoord {
+    val hasInt = readBit()
+    val hasFrac = readBit()
     if (!hasInt && !hasFrac) return OriginCoord(false, null, null)
 
-    val negative = reader.readBit()
-    val int = if (hasInt) reader.readBits(12).toInt() else null
-    val frac = if (hasFrac) reader.readBits(3).toInt() else null
+    val negative = readBit()
+    val int = if (hasInt) readBits(12).toInt() else null
+    val frac = if (hasFrac) readBits(3).toInt() else null
     return OriginCoord(negative, int, frac)
 }

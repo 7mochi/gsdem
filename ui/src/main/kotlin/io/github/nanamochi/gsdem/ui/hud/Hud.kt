@@ -68,7 +68,7 @@ internal class Hud(
     private val sprites = Sprites(content)
     private val generator = FreeTypeFontGenerator(Gdx.files.internal("ui/DejaVuSans.ttf"))
     private var hudFontSize = 32
-    private var font: BitmapFont = createHudFont(generator, hudFontSize)
+    private var font: BitmapFont = generator.createHudFont(hudFontSize)
     private val batch = SpriteBatch()
     private val white = whiteTexture()
     private val stage = Stage(ScreenViewport())
@@ -136,7 +136,7 @@ internal class Hud(
 
         val desiredFont = max(1, (TEXT_SIZE * hudScale).roundToInt())
         if (desiredFont != hudFontSize) {
-            val next = createHudFont(generator, desiredFont)
+            val next = generator.createHudFont(desiredFont)
             font.dispose()
             font = next
             hudFontSize = desiredFont
@@ -195,18 +195,18 @@ internal class Hud(
         if (health <= DYING) brightness = 255f
 
         val color = if (health > HURT) HUD_COLOR else HURT_COLOR
-        val tint = scaled(color, brightness)
+        val tint = color.scaled(brightness)
         val cross = sprites.icon(HUD_LIST, "cross") ?: return
         val [_, crossWidth, _] = cross
         drawAdditive(cross, crossWidth / 2f, row, tint)
 
         val start = crossWidth + digitWidth / 2f
         val end = drawNumber(start, row, health, tint) + digitWidth / 2f
-        drawBar(end, row, digitWidth / 10f, digitHeight.toFloat(), scaled(HUD_COLOR, brightness))
+        drawBar(end, row, digitWidth / 10f, digitHeight.toFloat(), HUD_COLOR.scaled(brightness))
     }
 
     private fun drawArmor(armor: Int, row: Float) {
-        val tint = scaled(HUD_COLOR, readingBrightness(armorChanged))
+        val tint = HUD_COLOR.scaled(readingBrightness(armorChanged))
         val empty = sprites.icon(HUD_LIST, "suit_empty") ?: return
         val full = sprites.icon(HUD_LIST, "suit_full") ?: return
 
@@ -229,7 +229,7 @@ internal class Hud(
 
         val list = "sprites/$weapon.txt"
         val brightness = max(faded(weaponChanged, AMMO_FADE), LEAST)
-        val tint = scaled(HUD_COLOR, brightness)
+        val tint = HUD_COLOR.scaled(brightness)
 
         val ammo = if (ammoType > 0) ammoByType[ammoType] ?: 0 else null
         val ammo2 = if (ammo2Type > 0) ammoByType[ammo2Type]?.takeIf { it > 0 } else null
@@ -381,7 +381,7 @@ internal class Hud(
         messages: List<ChatMessage>,
         serverTime: Float,
     ) {
-        val shown = messages.filter { fresh(it.time, serverTime, 5f) }.takeLast(7)
+        val shown = messages.filter { it.time.isFresh(serverTime, 5f) }.takeLast(7)
         chatTable.clearChildren()
         chatTable.top().left()
         chatTable.padLeft(CHAT_LEFT * hudScale)
@@ -390,17 +390,16 @@ internal class Hud(
         )
 
         for ([_, sender, text] in shown) {
-            val [senderName, senderTeam] = playerParts(sender)
+            val [senderName, senderTeam] = sender.nameAndTeam()
             val parts =
-                colorizeWithName(
-                    text,
+                text.colorizeWithName(
                     TEXT_COLOR,
                     senderName,
-                    teamColor(senderTeam),
+                    senderTeam.teamColor(),
                     halfLifeOrAg,
                 )
 
-            val label = label(markup(parts), TEXT_COLOR, TEXT_SIZE)
+            val label = label(parts.markup(), TEXT_COLOR, TEXT_SIZE)
             label.setWrap(true)
             chatTable
                 .add(label)
@@ -411,7 +410,7 @@ internal class Hud(
     }
 
     private fun updateKillFeed(kills: List<KillNotice>, serverTime: Float) {
-        val shown = kills.filter { fresh(it.time, serverTime, 6f) }.takeLast(4)
+        val shown = kills.filter { it.time.isFresh(serverTime, 6f) }.takeLast(4)
         killFeedTable.clearChildren()
         killFeedTable.top().right()
         killFeedTable.padTop(KILL_TOP * hudScale)
@@ -420,11 +419,11 @@ internal class Hud(
         for ([_, killer, victim, weapon, teamKill, _] in shown) {
             val row = Table()
             if (killer != null) {
-                val [killerName, killerTeam] = playerParts(killer)
-                val team = teamColor(killerTeam)
+                val [killerName, killerTeam] = killer.nameAndTeam()
+                val team = killerTeam.teamColor()
                 row.add(
                         label(
-                            markup(colorize(killerName ?: "", team, halfLifeOrAg)),
+                            (killerName ?: "").colorize(team, halfLifeOrAg).markup(),
                             team,
                             TEXT_SIZE,
                         )
@@ -442,9 +441,15 @@ internal class Hud(
                 row.add(image).size(iconWidth * hudScale, iconHeight * hudScale).right()
             }
 
-            val [victimName, victimTeam] = playerParts(victim)
-            val team = teamColor(victimTeam)
-            row.add(label(markup(colorize(victimName ?: "", team, halfLifeOrAg)), team, TEXT_SIZE))
+            val [victimName, victimTeam] = victim.nameAndTeam()
+            val team = victimTeam.teamColor()
+            row.add(
+                    label(
+                        (victimName ?: "").colorize(team, halfLifeOrAg).markup(),
+                        team,
+                        TEXT_SIZE,
+                    )
+                )
                 .right()
 
             killFeedTable.add(row).right().height(KILL_STEP * hudScale).row()
@@ -458,7 +463,7 @@ internal class Hud(
         val labelScale = fontScale(TEXT_SIZE)
         val maxFrags = shown.maxOf { textWidth(it.frags.toString(), labelScale) }
         val maxName: Float = shown.maxOf { [name, _, teamNumber] ->
-            colorize(name, miniTeamColor(teamNumber), halfLifeOrAg).fold(0f) { total, part ->
+            name.colorize(teamNumber.miniTeamColor(), halfLifeOrAg).fold(0f) { total, part ->
                 total + textWidth(part.text, labelScale)
             }
         }
@@ -470,7 +475,7 @@ internal class Hud(
 
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
         shown.forEachIndexed { index, row ->
-            val color = miniTeamColor(row.teamNumber)
+            val color = row.teamNumber.miniTeamColor()
             batch.setColor(color.r, color.g, color.b, MINI_BACKGROUND_ALPHA / 255f)
             batch.draw(
                 white,
@@ -492,7 +497,7 @@ internal class Hud(
         val fragsText = shown.map { it.frags.toString() }
         val maxFrags = fragsText.maxOf { textWidth(it, labelScale) }
         val maxName: Float = shown.maxOf { [name, _, teamNumber] ->
-            colorize(name, miniTeamColor(teamNumber), halfLifeOrAg).fold(0f) { total, part ->
+            name.colorize(teamNumber.miniTeamColor(), halfLifeOrAg).fold(0f) { total, part ->
                 total + textWidth(part.text, labelScale)
             }
         }
@@ -507,11 +512,11 @@ internal class Hud(
         miniScoreboardTable.padTop(MINI_TOP * hudScale)
 
         shown.forEachIndexed { index, [scoreName, _, teamNumber] ->
-            val dim = dimmed(miniTeamColor(teamNumber))
+            val dim = teamNumber.miniTeamColor().dimmed()
             val row = Table()
             val frags = label(fragsText[index], dim, TEXT_SIZE)
             frags.setAlignment(Align.right)
-            val nameLabel = label(markup(colorize(scoreName, dim, halfLifeOrAg)), dim, TEXT_SIZE)
+            val nameLabel = label(scoreName.colorize(dim, halfLifeOrAg).markup(), dim, TEXT_SIZE)
 
             row.add(frags).width(maxFrags).right().padLeft(padPx).padRight(padPx)
             row.add(nameLabel).width(maxName).left().padRight(padPx)
@@ -544,7 +549,7 @@ internal class Hud(
 
         val title =
             label(
-                markup(colorize(map ?: "SCOREBOARD", HUD_COLOR, halfLifeOrAg)),
+                (map ?: "SCOREBOARD").colorize(HUD_COLOR, halfLifeOrAg).markup(),
                 HUD_COLOR,
                 8f,
             )
@@ -576,12 +581,13 @@ internal class Hud(
                         .thenBy { it.name }
                 )
         shown.forEachIndexed { index, [_, _, playerName, _, fragsCount, deathsCount, teamName, _] ->
-            val color = dimmed(teamColor(teamName))
+            val color = teamName.teamColor().dimmed()
             panel.add(label((index + 1).toString(), color, 9.5f)).width(panelWidth * 0.05f)
 
-            val nameLabel = label(markup(colorize(playerName, color, halfLifeOrAg)), color, 9.5f)
+            val nameLabel = label(playerName.colorize(color, halfLifeOrAg).markup(), color, 9.5f)
             panel.add(nameLabel).width(panelWidth * 0.42f).left().padRight(6f * hudScale)
-            val teamLabel = label(plain(colorize(teamName ?: "", color, halfLifeOrAg)), color, 9.5f)
+            val teamLabel =
+                label((teamName ?: "").colorize(color, halfLifeOrAg).plain(), color, 9.5f)
             panel.add(teamLabel).width(panelWidth * 0.20f).left().padRight(6f * hudScale)
             val fragsLabel = label(fragsCount.toString(), color, 9.5f)
             fragsLabel.setAlignment(Align.right)
@@ -592,20 +598,6 @@ internal class Hud(
 
             panel.row()
         }
-    }
-
-    private fun playerParts(player: PlayerInfo?): Pair<String?, String?> {
-        if (player == null) return null to null
-
-        val [_, _, name, _, _, _, team, _] = player
-        return name to team
-    }
-
-    private fun fresh(time: Float, serverTime: Float, seconds: Float): Boolean {
-        if (serverTime <= 0f) return true
-
-        val age = serverTime - time
-        return age >= -0.05f && age <= seconds
     }
 
     private fun label(text: String, color: Color, rows: Float): Label {
@@ -622,7 +614,21 @@ internal class Hud(
     private fun textWidth(text: String, scale: Float): Float = GlyphLayout(font, text).width * scale
 }
 
-private fun createHudFont(generator: FreeTypeFontGenerator, size: Int): BitmapFont {
+private fun PlayerInfo?.nameAndTeam(): Pair<String?, String?> {
+    if (this == null) return null to null
+
+    val [_, _, name, _, _, _, team, _] = this
+    return name to team
+}
+
+private fun Float.isFresh(serverTime: Float, seconds: Float): Boolean {
+    if (serverTime <= 0f) return true
+
+    val age = serverTime - this
+    return age >= -0.05f && age <= seconds
+}
+
+private fun FreeTypeFontGenerator.createHudFont(size: Int): BitmapFont {
     val parameter =
         FreeTypeFontParameter().apply {
             this.size = size
@@ -631,7 +637,7 @@ private fun createHudFont(generator: FreeTypeFontGenerator, size: Int): BitmapFo
             magFilter = Texture.TextureFilter.Linear
         }
 
-    return generator.generateFont(parameter).apply {
+    return generateFont(parameter).apply {
         data.markupEnabled = true
         setUseIntegerPositions(false)
     }

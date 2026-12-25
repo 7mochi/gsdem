@@ -54,8 +54,8 @@ class BspWorldRenderer(
         uniformDiffuseTexture = shaderProgram.fetchUniformLocation("u_diffuseTexture", false)
         uniformLightmapTexture = shaderProgram.fetchUniformLocation("u_lightmapTexture", false)
 
-        val faceIndices = worldFaces(bsp)
-        val [pixels, height, placements] = buildLightmapAtlas(bsp, faceIndices, lightmaps)
+        val faceIndices = bsp.worldFaces()
+        val [pixels, height, placements] = buildLightmapAtlas(faceIndices, lightmaps)
         lightmapTexture = createTexture(ATLAS_WIDTH, height, pixels)
         lightmapTexture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
         lightmapTexture.setWrap(
@@ -82,8 +82,7 @@ class BspWorldRenderer(
             created
         }
         batches =
-            buildBatches(
-                bsp = bsp,
+            bsp.buildBatches(
                 faceIndices = faceIndices,
                 textures = textures,
                 mapTextures = mapTextures,
@@ -187,15 +186,14 @@ private data class ShelfPacker(private val width: Int) {
 
 private data class Batch(val texture: Texture, val mesh: Mesh)
 
-private fun worldFaces(bsp: Bsp): IntRange {
-    val [_, _, _, _, _, firstFace, faceCount] = bsp.models.firstOrNull() ?: return 0..0
+private fun Bsp.worldFaces(): IntRange {
+    val [_, _, _, _, _, firstFace, faceCount] = models.firstOrNull() ?: return 0..0
     val first = firstFace.coerceAtLeast(0)
 
-    return first until (first + faceCount.coerceAtLeast(0)).coerceAtMost(bsp.faces.size)
+    return first until (first + faceCount.coerceAtLeast(0)).coerceAtMost(faces.size)
 }
 
 private fun buildLightmapAtlas(
-    bsp: Bsp,
     faceIndices: IntRange,
     lightmaps: List<Bsp.Lightmap?>,
 ): LightmapAtlas {
@@ -243,8 +241,7 @@ private fun buildLightmapAtlas(
     return LightmapAtlas(pixels, atlasHeight, placements)
 }
 
-private fun buildBatches(
-    bsp: Bsp,
+private fun Bsp.buildBatches(
     faceIndices: IntRange,
     textures: List<Bsp.Texture>,
     mapTextures: List<Texture>,
@@ -254,13 +251,13 @@ private fun buildBatches(
 ): List<Batch> {
     val verticesByTexture = LinkedHashMap<Int, ArrayList<Float>>()
     for (faceIndex in faceIndices) {
-        val face = bsp.faces.getOrNull(faceIndex) ?: continue
-        val info = bsp.textureInfo.getOrNull(face.textureInfo) ?: continue
+        val face = faces.getOrNull(faceIndex) ?: continue
+        val info = textureInfo.getOrNull(face.textureInfo) ?: continue
         val textureIndex = info.textureIndex
         val texture = textures.getOrNull(textureIndex) ?: continue
         if (texture.name.lowercase().startsWith("sky")) continue
 
-        val points = facePoints(bsp, face) ?: continue
+        val points = facePoints(face) ?: continue
         if (points.size < 3) continue
 
         val textureWidth = texture.width.coerceAtLeast(1).toFloat()
@@ -271,8 +268,7 @@ private fun buildBatches(
         val out = verticesByTexture.getOrPut(textureIndex) { ArrayList() }
         val root = points[0]
         for (i in 1 until points.size - 1) {
-            appendVertex(
-                out,
+            out.appendVertex(
                 root,
                 info,
                 textureWidth,
@@ -281,8 +277,7 @@ private fun buildBatches(
                 placement,
                 atlasHeight,
             )
-            appendVertex(
-                out,
+            out.appendVertex(
                 points[i],
                 info,
                 textureWidth,
@@ -291,8 +286,7 @@ private fun buildBatches(
                 placement,
                 atlasHeight,
             )
-            appendVertex(
-                out,
+            out.appendVertex(
                 points[i + 1],
                 info,
                 textureWidth,
@@ -322,8 +316,7 @@ private fun buildBatches(
     }
 }
 
-private fun appendVertex(
-    out: MutableList<Float>,
+private fun MutableList<Float>.appendVertex(
     point: Vector3,
     info: Bsp.TexInfo,
     textureWidth: Float,
@@ -334,30 +327,29 @@ private fun appendVertex(
 ) {
     val s = point.dot(info.sAxis) + info.sShift
     val t = point.dot(info.tAxis) + info.tShift
-    out.add(point.x)
-    out.add(point.y)
-    out.add(point.z)
-    out.add(s / textureWidth)
-    out.add(t / textureHeight)
+    add(point.x)
+    add(point.y)
+    add(point.z)
+    add(s / textureWidth)
+    add(t / textureHeight)
     if (lightmap != null && placement != null) {
-        out.add((placement.x + 1f + s / LUXEL - lightmap.minS + 0.5f) / ATLAS_WIDTH)
-        out.add((placement.y + 1f + t / LUXEL - lightmap.minT + 0.5f) / atlasHeight)
+        add((placement.x + 1f + s / LUXEL - lightmap.minS + 0.5f) / ATLAS_WIDTH)
+        add((placement.y + 1f + t / LUXEL - lightmap.minT + 0.5f) / atlasHeight)
     } else {
-        out.add(0.5f / ATLAS_WIDTH)
-        out.add(0.5f / atlasHeight)
+        add(0.5f / ATLAS_WIDTH)
+        add(0.5f / atlasHeight)
     }
 }
 
-private fun facePoints(bsp: Bsp, face: Bsp.Face): List<Vector3>? {
+private fun Bsp.facePoints(face: Bsp.Face): List<Vector3>? {
     if (face.edgeCount < 3) return null
 
     val points = ArrayList<Vector3>(face.edgeCount)
     for (index in 0 until face.edgeCount) {
-        val surfaceEdge = bsp.surfaceEdges.getOrNull(face.firstEdge + index) ?: return null
+        val surfaceEdge = surfaceEdges.getOrNull(face.firstEdge + index) ?: return null
         val forward = surfaceEdge >= 0
-        val [v0, v1] =
-            bsp.edges.getOrNull(if (forward) surfaceEdge else -surfaceEdge) ?: return null
-        val vertex = bsp.vertices.getOrNull(if (forward) v0 else v1) ?: return null
+        val [v0, v1] = edges.getOrNull(if (forward) surfaceEdge else -surfaceEdge) ?: return null
+        val vertex = vertices.getOrNull(if (forward) v0 else v1) ?: return null
         points.add(vertex)
     }
 

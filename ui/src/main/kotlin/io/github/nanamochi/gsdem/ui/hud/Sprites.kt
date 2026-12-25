@@ -28,7 +28,7 @@ internal class Sprites(private val content: GameContent) : Disposable {
 
         val place = places(list)[name] ?: return null
         val sheet = sheet(place.sheet) ?: return null
-        val rgba = added(sheet, place) ?: return null
+        val rgba = sheet.added(place) ?: return null
 
         val icon =
             Icon(
@@ -58,7 +58,7 @@ internal class Sprites(private val content: GameContent) : Disposable {
             }
         val [sheetName, _, _, width, height] = place
         val sheet = sheet(sheetName) ?: return null
-        val rgba = cut(sheet, place) ?: return null
+        val rgba = sheet.cut(place) ?: return null
         val icon =
             Icon(
                 texture(width, height, rgba, Texture.TextureFilter.Nearest),
@@ -80,7 +80,7 @@ internal class Sprites(private val content: GameContent) : Disposable {
         listLoaded.add(list)
 
         val bytes = load(list) ?: return emptyMap()
-        val parsed = hudPlaces(bytes.decodeToString())
+        val parsed = bytes.decodeToString().hudPlaces()
         lists[list] = parsed
 
         return parsed
@@ -150,17 +150,17 @@ private data class Place(
 /** Uploaded HUD texture with width and height in 640-wide HUD pixels. */
 internal data class Icon(val texture: Texture, val width: Int, val height: Int)
 
-private fun hudPlaces(text: String): Map<String, Place> {
+private fun String.hudPlaces(): Map<String, Place> {
     val places = LinkedHashMap<String, Place>()
-    for (line in text.lines()) {
-        val words = splitWhitespace(line)
+    for (line in lines()) {
+        val words = line.splitWhitespace()
         if (words.size != 7 || words[1] != HUD_RESOLUTION) continue
 
-        val x = unsigned(words[3]) ?: continue
-        val y = unsigned(words[4]) ?: continue
+        val x = words[3].unsigned() ?: continue
+        val y = words[4].unsigned() ?: continue
 
-        val width = unsigned(words[5]) ?: continue
-        val height = unsigned(words[6]) ?: continue
+        val width = words[5].unsigned() ?: continue
+        val height = words[6].unsigned() ?: continue
         if (width <= 0 || height <= 0) continue
 
         places[words[0]] = Place(words[2], x, y, width, height)
@@ -169,9 +169,9 @@ private fun hudPlaces(text: String): Map<String, Place> {
     return places
 }
 
-private fun added(sheet: Spr, place: Place): ByteArray? {
+private fun Spr.added(place: Place): ByteArray? {
     val [_, placeX, placeY, placeWidth, placeHeight] = place
-    val [_, _, width, height, indices, _] = sheet.frames.firstOrNull() ?: return null
+    val [_, _, width, height, indices, _] = frames.firstOrNull() ?: return null
     val pixels = ByteArray(placeWidth * placeHeight * 4)
 
     for (row in 0 until placeHeight) {
@@ -181,7 +181,7 @@ private fun added(sheet: Spr, place: Place): ByteArray? {
             if (px >= width || y >= height) continue
 
             val index = indices[y * width + px].toInt() and 0xFF
-            val rgb = sheet.palette.rgb(index)
+            val rgb = palette.rgb(index)
             val red = (rgb ushr 16) and 0xFF
             val green = (rgb ushr 8) and 0xFF
             val blue = rgb and 0xFF
@@ -198,14 +198,11 @@ private fun added(sheet: Spr, place: Place): ByteArray? {
     return pixels
 }
 
-private fun cut(
-    sheet: Spr,
-    place: Place,
-): ByteArray? {
+private fun Spr.cut(place: Place): ByteArray? {
     val [_, placeX, placeY, placeWidth, placeHeight] = place
-    val [_, _, width, height, indices, _] = sheet.frames.firstOrNull() ?: return null
+    val [_, _, width, height, indices, _] = frames.firstOrNull() ?: return null
     val pixels = ByteArray(placeWidth * placeHeight * 4)
-    val last = sheet.palette.rgb(sheet.palette.size - 1)
+    val last = palette.rgb(palette.size - 1)
 
     for (row in 0 until placeHeight) {
         val y = placeY + row
@@ -216,7 +213,7 @@ private fun cut(
             val index = indices[y * width + x].toInt() and 0xFF
             val at = (row * placeWidth + column) * 4
 
-            when (sheet.format) {
+            when (format) {
                 Spr.Format.IndexAlpha -> {
                     pixels[at] = ((last ushr 16) and 0xFF).toByte()
                     pixels[at + 1] = ((last ushr 8) and 0xFF).toByte()
@@ -225,7 +222,7 @@ private fun cut(
                 }
                 Spr.Format.AlphaTest if index == 255 -> Unit
                 else -> {
-                    val rgb = sheet.palette.rgb(index)
+                    val rgb = palette.rgb(index)
                     pixels[at] = ((rgb ushr 16) and 0xFF).toByte()
                     pixels[at + 1] = ((rgb ushr 8) and 0xFF).toByte()
                     pixels[at + 2] = (rgb and 0xFF).toByte()
@@ -238,23 +235,23 @@ private fun cut(
     return pixels
 }
 
-private fun splitWhitespace(line: String): List<String> {
+private fun String.splitWhitespace(): List<String> {
     val words = ArrayList<String>()
     var index = 0
-    while (index < line.length) {
-        while (index < line.length && line[index].isWhitespace()) index++
-        if (index >= line.length) break
+    while (index < length) {
+        while (index < length && this[index].isWhitespace()) index++
+        if (index >= length) break
 
         val start = index
-        while (index < line.length && !line[index].isWhitespace()) index++
-        words.add(line.substring(start, index))
+        while (index < length && !this[index].isWhitespace()) index++
+        words.add(substring(start, index))
     }
 
     return words
 }
 
-private fun unsigned(text: String): Int? {
-    val value = text.toUIntOrNull() ?: return null
+private fun String.unsigned(): Int? {
+    val value = toUIntOrNull() ?: return null
     if (value > Int.MAX_VALUE.toUInt()) return null
 
     return value.toInt()

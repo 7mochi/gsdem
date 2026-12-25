@@ -70,7 +70,7 @@ class Spr(bytes: ByteArray) {
         val parsed = ArrayList<Frame>(frameCount)
         for (index in 0 until frameCount) {
             when (reader.readInt()) {
-                0 -> parsed.add(readFrame(reader, null))
+                0 -> parsed.add(reader.readFrame(null))
                 else -> {
                     val grouped = reader.readInt()
                     if (grouped !in 0..MAX_FRAMES - parsed.size) {
@@ -78,7 +78,7 @@ class Spr(bytes: ByteArray) {
                     }
                     val intervals = FloatArray(grouped) { reader.readFloat() }
                     for (interval in intervals) {
-                        parsed.add(readFrame(reader, interval))
+                        parsed.add(reader.readFrame(interval))
                     }
                 }
             }
@@ -114,11 +114,11 @@ class Spr(bytes: ByteArray) {
     )
 }
 
-private fun readFrame(reader: BinaryReader, interval: Float?): Spr.Frame {
-    val originX = reader.readInt()
-    val originY = reader.readInt()
-    val width = reader.readInt()
-    val height = reader.readInt()
+private fun BinaryReader.readFrame(interval: Float?): Spr.Frame {
+    val originX = readInt()
+    val originY = readInt()
+    val width = readInt()
+    val height = readInt()
     if (width < 0 || height < 0) {
         throw AssetException("invalid SPR: frame has negative size $width x $height")
     }
@@ -128,7 +128,7 @@ private fun readFrame(reader: BinaryReader, interval: Float?): Spr.Frame {
         throw AssetException("invalid SPR: frame $width x $height exceeds $MAX_FRAME_TEXELS texels")
     }
 
-    val indices = reader.readBytes(texels.toInt())
+    val indices = readBytes(texels.toInt())
 
     return Spr.Frame(originX, originY, width, height, indices, interval)
 }
