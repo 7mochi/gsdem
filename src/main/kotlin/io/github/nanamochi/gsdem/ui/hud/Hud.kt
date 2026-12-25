@@ -23,6 +23,7 @@ import com.badlogic.gdx.utils.Disposable
 import com.badlogic.gdx.utils.viewport.ScreenViewport
 import io.github.nanamochi.gsdem.gamedata.GameContent
 import io.github.nanamochi.gsdem.simulation.state.*
+import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -281,14 +282,15 @@ internal class Hud(
         val [texture, iconWidth, iconHeight] =
             sprites.crosshair("sprites/$weaponName.txt", fov < 90f) ?: return
 
-        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
-        val x = hudWidth / 2f - iconWidth / 2f
-        val y = SCREEN_HEIGHT / 2f - iconHeight / 2f
-        val left = x * hudScale
-        val bottom = height - (y + iconHeight) * hudScale
+        val pixels = floor(hudScale).coerceAtLeast(1f)
+        val widthPx = iconWidth * pixels
+        val heightPx = iconHeight * pixels
+        val left = (this.width / 2f - widthPx / 2f).roundToInt().toFloat()
+        val bottom = (this.height / 2f - heightPx / 2f).roundToInt().toFloat()
 
+        batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
         batch.setColor(Color.WHITE)
-        batch.draw(texture, left, bottom, iconWidth * hudScale, iconHeight * hudScale)
+        batch.draw(texture, left, bottom, widthPx, heightPx)
         batch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE)
     }
 
