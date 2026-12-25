@@ -1,11 +1,8 @@
-@file:JvmName("Lwjgl3Launcher")
-
-package io.github.nanamochi.gsdem.ui.lwjgl3
+package io.github.nanamochi.gsdem.ui
 
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration
 import com.badlogic.gdx.scenes.scene2d.utils.UIUtils
-import io.github.nanamochi.gsdem.ui.GsdemGame
 import java.nio.file.Path
 import org.lwjgl.glfw.GLFW
 

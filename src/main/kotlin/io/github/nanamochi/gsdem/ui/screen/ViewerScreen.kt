@@ -7,7 +7,7 @@ import com.badlogic.gdx.utils.ScreenUtils
 import io.github.nanamochi.gsdem.dem.demo.types.Header
 import io.github.nanamochi.gsdem.gamedata.GameContent
 import io.github.nanamochi.gsdem.gamedata.formats.Bsp
-import io.github.nanamochi.gsdem.render.gdx.BspWorldRenderer
+import io.github.nanamochi.gsdem.graphics.BspWorldRenderer
 import io.github.nanamochi.gsdem.simulation.Simulation
 import io.github.nanamochi.gsdem.ui.hud.Hud
 import java.nio.file.Path

@@ -4,7 +4,7 @@ import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.main
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.required
-import io.github.nanamochi.gsdem.ui.lwjgl3.launchViewer
+import io.github.nanamochi.gsdem.ui.launchViewer
 import java.nio.file.Path
 
 internal class GsdemCommand : CliktCommand(name = "gsdem") {

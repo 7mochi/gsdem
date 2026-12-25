@@ -1,4 +1,4 @@
-package io.github.nanamochi.gsdem.render.gdx
+package io.github.nanamochi.gsdem.graphics
 
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.GL20
