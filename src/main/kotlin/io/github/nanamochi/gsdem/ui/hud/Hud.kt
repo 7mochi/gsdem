@@ -316,9 +316,9 @@ internal class Hud(
             visibleWidth,
             visibleHeight,
             0f,
-            0f,
             1f,
-            1f - fromY,
+            1f,
+            fromY,
         )
     }
 

@@ -121,11 +121,7 @@ internal class Sprites(private val content: GameContent) : Disposable {
         val buffer = pixmap.pixels
         buffer.clear()
 
-        val rowBytes = width * 4
-        for (row in height - 1 downTo 0) {
-            buffer.put(rgba, row * rowBytes, rowBytes)
-        }
-
+        buffer.put(rgba)
         buffer.flip()
         val texture = Texture(pixmap)
         pixmap.dispose()
