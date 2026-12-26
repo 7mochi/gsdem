@@ -1,5 +1,6 @@
 package io.github.nanamochi.gsdem.ui.screen
 
+import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.scenes.scene2d.InputEvent
 import com.badlogic.gdx.scenes.scene2d.Touchable
 import com.badlogic.gdx.scenes.scene2d.ui.Label
@@ -12,6 +13,12 @@ import io.github.nanamochi.gsdem.ui.GsdemGame
 import io.github.nanamochi.gsdem.ui.theme.textButton
 import io.github.nanamochi.gsdem.ui.util.DemoFile
 import io.github.nanamochi.gsdem.ui.util.DemoScanner
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 private enum class Column(val titleKey: String) {
     Name("home.column.name"),
@@ -23,7 +30,10 @@ private enum class Column(val titleKey: String) {
 }
 
 internal class HomeScreen(game: GsdemGame) : BaseScreen(game) {
-    private val demos = DemoScanner.find(game.settings.demoFolders)
+    private var demos: List<DemoFile> = emptyList()
+    private var loading = true
+    private var disposed = false
+    private val scanScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var sortColumn = Column.Date
     private var descending = true
     private val rowsTable =
@@ -74,9 +84,35 @@ internal class HomeScreen(game: GsdemGame) : BaseScreen(game) {
 
         root.add(scroll).grow().row()
         root.add(bottom).growX().row()
+
+        // scan demos off the UI thread, then update the table on the render thread
+        scanScope.launch {
+            val scanned = DemoScanner.find(game.settings.demoFolders)
+            if (!isActive) return@launch
+
+            Gdx.app.postRunnable {
+                if (disposed) return@postRunnable
+
+                demos = scanned
+                loading = false
+                rebuildRows()
+            }
+        }
+    }
+
+    override fun dispose() {
+        disposed = true
+        scanScope.cancel()
+        super.dispose()
     }
 
     private fun rebuildRows() {
+        if (loading) {
+            rowsTable.add(Label(localization["home.loading"], skin, "hint")).pad(10f).left().row()
+            countLabel.setText("")
+            return
+        }
+
         rowsTable.clearChildren()
         if (demos.isEmpty()) {
             val message =

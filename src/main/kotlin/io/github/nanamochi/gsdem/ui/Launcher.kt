@@ -5,6 +5,7 @@ import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Screen
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration
+import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics
 import com.badlogic.gdx.scenes.scene2d.ui.Skin
 import com.badlogic.gdx.scenes.scene2d.utils.UIUtils
 import io.github.nanamochi.gsdem.ui.i18n.Language
@@ -32,6 +33,8 @@ class GsdemGame(
     lateinit var skin: Skin
         private set
 
+    private var windowShown = false
+
     override fun create() {
         settings = Settings.load()
 
@@ -55,6 +58,17 @@ class GsdemGame(
             openViewer(demo)
         } else {
             showHome()
+        }
+    }
+
+    override fun render() {
+        super.render()
+        if (!windowShown) {
+            windowShown = true
+            // show the window after the first rendered frame
+            Gdx.app.postRunnable {
+                (Gdx.graphics as Lwjgl3Graphics).window.setVisible(true)
+            }
         }
     }
 
@@ -143,6 +157,7 @@ fun launchApp(
             useVsync(true)
             setForegroundFPS(Lwjgl3ApplicationConfiguration.getDisplayMode().refreshRate + 1)
             setWindowedMode(1280, 800)
+            setInitialVisible(false)
         },
     )
 }
