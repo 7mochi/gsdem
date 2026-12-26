@@ -50,6 +50,13 @@ class Simulation(bytes: ByteArray) {
     val header: Header
         get() = reader.header
 
+    /** Playback length from the demo directory entry. */
+    val duration: Double =
+        reader.entries.maxOfOrNull { entry ->
+            val time = entry.trackTime.toDouble()
+            if (time.isFinite() && time > 0.0) time else 0.0
+        } ?: 0.0
+
     val position: Position?
         get() = positionState
 

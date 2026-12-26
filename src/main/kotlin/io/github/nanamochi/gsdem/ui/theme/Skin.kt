@@ -12,6 +12,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.List as Scene2dList
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
 import com.badlogic.gdx.scenes.scene2d.ui.Skin
+import com.badlogic.gdx.scenes.scene2d.ui.Slider
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton
 import com.badlogic.gdx.scenes.scene2d.ui.TextField
 import com.badlogic.gdx.scenes.scene2d.utils.Drawable
@@ -38,6 +39,7 @@ fun createSkin(palette: Palette): Skin {
     flat(skin, "overlay", color(0x000000, 0.65f))
     flat(skin, "alternate-row", color(0x000000, 0x22 / 255f))
     flat(skin, "divider", palette.bevelDark)
+    flat(skin, "control-bar", palette.background.cpy().apply { a = 0.4f })
 
     bevel(
         skin,
@@ -113,6 +115,7 @@ fun createSkin(palette: Palette): Skin {
     skin.add("hint", Label.LabelStyle(smallFont, palette.faint))
     skin.add("warning", Label.LabelStyle(smallFont, palette.gold))
     skin.add("error", Label.LabelStyle(smallFont, palette.accent))
+    skin.add("control", Label.LabelStyle(smallFont, palette.text))
 
     skin.add(
         "default",
@@ -161,6 +164,15 @@ fun createSkin(palette: Palette): Skin {
         "column-header-selected",
         columnHeaderStyle(smallFont, palette.accent, palette.accent),
     )
+    skin.add(
+        "icon",
+        TextButton.TextButtonStyle().apply {
+            font = bodyFont
+            fontColor = palette.text
+            overFontColor = palette.accent
+            downFontColor = palette.accent
+        },
+    )
 
     val listSelection =
         skin.newDrawable("white", palette.selection).apply {
@@ -207,6 +219,35 @@ fun createSkin(palette: Palette): Skin {
         ScrollPane.ScrollPaneStyle().apply {
             this.vScroll = vScroll
             this.vScrollKnob = vScrollKnob
+        },
+    )
+
+    val sliderGhost =
+        skin.newDrawable("white", palette.faint.cpy().apply { a *= 0.25f }).apply { minHeight = 4f }
+    val sliderLine = skin.newDrawable("white", palette.faint).apply { minHeight = 4f }
+    val sliderLineActive = skin.newDrawable("white", palette.accent).apply { minHeight = 4f }
+    val sliderKnob =
+        skin.newDrawable("white", palette.faint).apply {
+            minWidth = 12f
+            minHeight = 12f
+        }
+    val sliderKnobActive =
+        skin.newDrawable("white", palette.accent).apply {
+            minWidth = 12f
+            minHeight = 12f
+        }
+    skin.add(
+        "default-horizontal",
+        Slider.SliderStyle().apply {
+            background = sliderGhost
+            backgroundOver = sliderGhost
+            backgroundDown = sliderGhost
+            knob = sliderKnob
+            knobOver = sliderKnobActive
+            knobDown = sliderKnobActive
+            knobBefore = sliderLine
+            knobBeforeOver = sliderLineActive
+            knobBeforeDown = sliderLineActive
         },
     )
 
@@ -296,7 +337,7 @@ private fun font(
     val parameter: FreeTypeFontParameter =
         FreeTypeFontParameter().apply {
             this.size = size
-            characters = FreeTypeFontGenerator.DEFAULT_CHARS + " ▼▲"
+            characters = FreeTypeFontGenerator.DEFAULT_CHARS + " ▼▲▶◀❚"
             kerning = true
             minFilter = Texture.TextureFilter.Linear
             magFilter = Texture.TextureFilter.Linear

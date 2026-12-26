@@ -19,9 +19,11 @@ import io.github.nanamochi.gsdem.gamedata.GameContent
 import io.github.nanamochi.gsdem.gamedata.formats.Bsp
 import io.github.nanamochi.gsdem.graphics.BspWorldRenderer
 import io.github.nanamochi.gsdem.simulation.Simulation
+import io.github.nanamochi.gsdem.ui.Playback
 import io.github.nanamochi.gsdem.ui.hud.Hud
 import io.github.nanamochi.gsdem.ui.i18n.Localization
 import io.github.nanamochi.gsdem.ui.theme.textButton
+import io.github.nanamochi.gsdem.ui.widget.PlaybackControls
 import java.nio.file.Path
 
 /** Renders the demo + HUD */
@@ -34,6 +36,7 @@ internal class ViewerScreen(
 ) : ScreenAdapter() {
     private val background = Color(skin.get("viewport-color", Color::class.java))
     private val simulation = Simulation(demo)
+    private val playback = Playback(simulation)
     private val content = simulation.header.openContent(install)
     private val renderer = simulation.header.openRenderer(content)
     private val hud = Hud(content, simulation.header.isHalfLifeOrAg())
@@ -60,23 +63,83 @@ internal class ViewerScreen(
             touchable = Touchable.childrenOnly
             add(backButton)
         }
+    private val controls = PlaybackControls(skin, playback)
+    private val controlsOverlay =
+        Table().apply {
+            setFillParent(true)
+            bottom()
+            touchable = Touchable.childrenOnly
+            add(controls).growX().fillX()
+        }
     private val input = InputMultiplexer()
-    private var elapsed = 0.0
     private var reportedStop = false
     private var exited = false
 
     init {
         simulation.advanceTo(0.0)
         overlayStage.addActor(backOverlay)
+        overlayStage.addActor(controlsOverlay)
         input.addProcessor(overlayStage)
         input.addProcessor(hud.inputProcessor)
         input.addProcessor(
             object : InputAdapter() {
-                override fun keyDown(keycode: Int): Boolean {
-                    if (keycode == Input.Keys.ESCAPE) {
-                        exit()
-                        return true
+                override fun keyDown(keycode: Int): Boolean =
+                    when (keycode) {
+                        Input.Keys.ESCAPE -> {
+                            exit()
+                            true
+                        }
+                        Input.Keys.SPACE,
+                        Input.Keys.K -> {
+                            playback.toggle()
+                            controls.activity()
+                            controls.refresh()
+                            true
+                        }
+                        Input.Keys.LEFT,
+                        Input.Keys.J -> {
+                            playback.seek(playback.time - 5.0)
+                            controls.activity()
+                            controls.refresh()
+                            true
+                        }
+                        Input.Keys.RIGHT,
+                        Input.Keys.L -> {
+                            playback.seek(playback.time + 5.0)
+                            controls.activity()
+                            controls.refresh()
+                            true
+                        }
+                        else -> false
                     }
+
+                override fun mouseMoved(
+                    screenX: Int,
+                    screenY: Int,
+                ): Boolean {
+                    controls.activity()
+
+                    return false
+                }
+
+                override fun touchDown(
+                    screenX: Int,
+                    screenY: Int,
+                    pointer: Int,
+                    button: Int,
+                ): Boolean {
+                    controls.activity()
+
+                    return false
+                }
+
+                override fun touchDragged(
+                    screenX: Int,
+                    screenY: Int,
+                    pointer: Int,
+                ): Boolean {
+                    controls.activity()
+
                     return false
                 }
             }
@@ -92,8 +155,8 @@ internal class ViewerScreen(
     }
 
     override fun render(delta: Float) {
-        elapsed += delta
-        if (!simulation.atEnd) simulation.advanceTo(elapsed)
+        playback.update(delta)
+
         val stopped = simulation.stopped
         if (stopped != null && !reportedStop) {
             Gdx.app.error("gsdem", "Simulation stopped: ${stopped.message}", stopped)
@@ -107,6 +170,10 @@ internal class ViewerScreen(
 
         renderer.render(origin, angles, fov)
         hud.render(delta, state, simulation.serverTime)
+
+        controls.update(delta)
+        controls.refresh()
+
         overlayStage.act(delta)
         overlayStage.draw()
     }
