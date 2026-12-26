@@ -23,7 +23,6 @@ import java.nio.file.Path
 /** Folder browser overlay used by Settings. */
 internal class FolderPicker
 private constructor(
-    private val stage: Stage,
     skin: Skin,
     localization: Localization,
     startDirectory: Path,
@@ -121,7 +120,6 @@ private constructor(
         ) {
             val picker =
                 FolderPicker(
-                    stage,
                     skin,
                     localization,
                     initialDirectory(startDirectory),

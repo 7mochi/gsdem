@@ -26,7 +26,7 @@ private const val SCROLLBAR_WIDTH = 18f
 fun createSkin(palette: Palette): Skin {
     val skin = Skin()
 
-    val whitePixmap: Pixmap = Pixmap(1, 1, Pixmap.Format.RGBA8888)
+    val whitePixmap = Pixmap(1, 1, Pixmap.Format.RGBA8888)
     whitePixmap.setColor(Color.WHITE)
     whitePixmap.fill()
     texture(skin, "white", whitePixmap)
