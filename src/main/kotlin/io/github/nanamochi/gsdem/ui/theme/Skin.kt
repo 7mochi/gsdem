@@ -22,6 +22,7 @@ import com.badlogic.gdx.utils.Align
 private const val FIELD_PAD_X = 10f
 private const val FIELD_PAD_Y = 5f
 private const val SCROLLBAR_WIDTH = 18f
+private const val FONT_OVERSAMPLE = 4
 
 /** Creates the Scene2D skin for [palette]. */
 fun createSkin(palette: Palette): Skin {
@@ -336,14 +337,18 @@ private fun font(
 ): BitmapFont {
     val parameter: FreeTypeFontParameter =
         FreeTypeFontParameter().apply {
-            this.size = size
+            this.size = size * FONT_OVERSAMPLE
             characters = FreeTypeFontGenerator.DEFAULT_CHARS + " ▼▲▶◀❚"
             kerning = true
-            minFilter = Texture.TextureFilter.Linear
+            genMipMaps = true
+            minFilter = Texture.TextureFilter.MipMapLinearLinear
             magFilter = Texture.TextureFilter.Linear
         }
 
-    return generator.generateFont(parameter).apply { setUseIntegerPositions(false) }
+    return generator.generateFont(parameter).apply {
+        data.setScale(1f / FONT_OVERSAMPLE)
+        setUseIntegerPositions(false)
+    }
 }
 
 private fun columnHeaderStyle(
