@@ -10,12 +10,10 @@ private const val HUD_RESOLUTION = "640"
 
 /** Loads `sprites/hud.txt`, weapon sprite lists and `IDSP` sheets from game content. */
 internal class Sprites(private val content: GameContent) : Disposable {
+    private var disposed = false
     private val lists = HashMap<String, Map<String, Place>>()
-    private val listLoaded = HashSet<String>()
-    private val sheets = HashMap<String, Spr>()
-    private val sheetLoaded = HashSet<String>()
-    private val icons = HashMap<String, Icon>()
-    private val iconLoaded = HashSet<String>()
+    private val sheets = HashMap<String, Spr?>()
+    private val icons = HashMap<String, Icon?>()
     private val textures = ArrayList<Texture>()
 
     fun icon(
@@ -23,19 +21,21 @@ internal class Sprites(private val content: GameContent) : Disposable {
         name: String,
     ): Icon? {
         val key = "$list|$name"
-        if (key in iconLoaded) return icons[key]
-        iconLoaded.add(key)
+        if (icons.containsKey(key)) return icons[key]
 
-        val place = places(list)[name] ?: return null
-        val sheet = sheet(place.sheet) ?: return null
-        val rgba = sheet.added(place) ?: return null
-
+        val place = places(list)[name]
+        val sheet = place?.let { sheet(it.sheet) }
+        val rgba = if (place != null && sheet != null) sheet.added(place) else null
         val icon =
-            Icon(
-                texture(place.width, place.height, rgba, Texture.TextureFilter.Linear),
-                place.width,
-                place.height,
-            )
+            if (place != null && rgba != null) {
+                Icon(
+                    texture(place.width, place.height, rgba, Texture.TextureFilter.Linear),
+                    place.width,
+                    place.height,
+                )
+            } else {
+                null
+            }
         icons[key] = icon
 
         return icon
@@ -46,56 +46,63 @@ internal class Sprites(private val content: GameContent) : Disposable {
         zoomed: Boolean,
     ): Icon? {
         val key = "cross|$list|$zoomed"
-        if (key in iconLoaded) return icons[key]
-        iconLoaded.add(key)
+        if (icons.containsKey(key)) return icons[key]
 
         val places = places(list)
         val place =
             if (zoomed) {
-                places["zoom"] ?: places["crosshair"] ?: return null
+                places["zoom"] ?: places["crosshair"]
             } else {
-                places["crosshair"] ?: return null
+                places["crosshair"]
             }
-        val [sheetName, _, _, width, height] = place
-        val sheet = sheet(sheetName) ?: return null
-        val rgba = sheet.cut(place) ?: return null
+        val sheet = place?.let { sheet(it.sheet) }
+        val rgba = if (place != null && sheet != null) sheet.cut(place) else null
         val icon =
-            Icon(
-                texture(width, height, rgba, Texture.TextureFilter.Nearest),
-                width,
-                height,
-            )
+            if (place != null && rgba != null) {
+                Icon(
+                    texture(place.width, place.height, rgba, Texture.TextureFilter.Nearest),
+                    place.width,
+                    place.height,
+                )
+            } else {
+                null
+            }
         icons[key] = icon
 
         return icon
     }
 
     override fun dispose() {
+        if (disposed) return
+        disposed = true
+
         textures.forEach { it.dispose() }
         textures.clear()
     }
 
     private fun places(list: String): Map<String, Place> {
-        if (list in listLoaded) return lists[list] ?: emptyMap()
-        listLoaded.add(list)
+        if (lists.containsKey(list)) return lists[list] ?: emptyMap()
 
-        val bytes = load(list) ?: return emptyMap()
-        val parsed = bytes.decodeToString().hudPlaces()
+        val bytes = load(list)
+        val parsed = bytes?.decodeToString()?.hudPlaces() ?: emptyMap()
         lists[list] = parsed
 
         return parsed
     }
 
     private fun sheet(name: String): Spr? {
-        if (name in sheetLoaded) return sheets[name]
-        sheetLoaded.add(name)
+        if (sheets.containsKey(name)) return sheets[name]
 
-        val bytes = load("sprites/$name.spr") ?: return null
+        val bytes = load("sprites/$name.spr")
         val sprite =
-            try {
-                Spr(bytes)
-            } catch (_: Exception) {
-                return null
+            if (bytes != null) {
+                try {
+                    Spr(bytes)
+                } catch (_: Exception) {
+                    null
+                }
+            } else {
+                null
             }
         sheets[name] = sprite
 

@@ -26,6 +26,7 @@ class BspWorldRenderer(
     textures: List<Bsp.Texture>,
     lightmaps: List<Bsp.Lightmap?>,
 ) : Disposable {
+    private var disposed = false
     private val uniformProjViewTrans: Int
     private val uniformDiffuseTexture: Int
     private val uniformLightmapTexture: Int
@@ -47,6 +48,7 @@ class BspWorldRenderer(
 
     init {
         if (!shaderProgram.isCompiled) {
+            shaderProgram.dispose()
             throw GdxRuntimeException("Failed to compile BSP shader: ${shaderProgram.log}")
         }
 
@@ -54,42 +56,64 @@ class BspWorldRenderer(
         uniformDiffuseTexture = shaderProgram.fetchUniformLocation("u_diffuseTexture", false)
         uniformLightmapTexture = shaderProgram.fetchUniformLocation("u_lightmapTexture", false)
 
-        val faceIndices = bsp.worldFaces()
-        val [pixels, height, placements] = buildLightmapAtlas(faceIndices, lightmaps)
-        lightmapTexture = createTexture(ATLAS_WIDTH, height, pixels)
-        lightmapTexture.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
-        lightmapTexture.setWrap(
-            Texture.TextureWrap.ClampToEdge,
-            Texture.TextureWrap.ClampToEdge,
-        )
-
-        mapTextures = textures.map { texture ->
-            val created =
-                when (texture) {
-                    is Bsp.Texture.Embedded ->
-                        createTexture(
-                            texture.texture.width,
-                            texture.texture.height,
-                            texture.texture.toRgba(),
-                        )
-                    else -> createMissingTexture()
-                }
-            created.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
-            created.setWrap(
-                Texture.TextureWrap.Repeat,
-                Texture.TextureWrap.Repeat,
+        var createdLightmap: Texture? = null
+        var createdMaps: MutableList<Texture>? = null
+        var createdBatches: MutableList<Batch>? = null
+        try {
+            val faceIndices = bsp.worldFaces()
+            val [pixels, height, placements] = buildLightmapAtlas(faceIndices, lightmaps)
+            val lightmap = createTexture(ATLAS_WIDTH, height, pixels)
+            createdLightmap = lightmap
+            lightmap.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+            lightmap.setWrap(
+                Texture.TextureWrap.ClampToEdge,
+                Texture.TextureWrap.ClampToEdge,
             )
-            created
-        }
-        batches =
+
+            val maps = ArrayList<Texture>(textures.size)
+            createdMaps = maps
+            for (texture in textures) {
+                val created =
+                    when (texture) {
+                        is Bsp.Texture.Embedded ->
+                            createTexture(
+                                texture.texture.width,
+                                texture.texture.height,
+                                texture.texture.toRgba(),
+                            )
+                        else -> createMissingTexture()
+                    }
+                maps.add(created)
+                created.setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear)
+                created.setWrap(
+                    Texture.TextureWrap.Repeat,
+                    Texture.TextureWrap.Repeat,
+                )
+            }
+
+            val built = ArrayList<Batch>()
+            createdBatches = built
             bsp.buildBatches(
                 faceIndices = faceIndices,
                 textures = textures,
-                mapTextures = mapTextures,
+                mapTextures = maps,
                 lightmaps = lightmaps,
                 placements = placements,
                 atlasHeight = height,
+                out = built,
             )
+
+            lightmapTexture = lightmap
+            mapTextures = maps
+            batches = built
+        } catch (cause: Exception) {
+            createdBatches?.forEach { it.mesh.dispose() }
+            createdMaps?.forEach { it.dispose() }
+            createdLightmap?.dispose()
+            shaderProgram.dispose()
+
+            throw cause
+        }
     }
 
     fun render(origin: Vector3, angles: Vector3, fov: Float) {
@@ -123,6 +147,9 @@ class BspWorldRenderer(
     }
 
     override fun dispose() {
+        if (disposed) return
+        disposed = true
+
         batches.forEach { it.mesh.dispose() }
         mapTextures.forEach { it.dispose() }
         lightmapTexture.dispose()
@@ -248,7 +275,8 @@ private fun Bsp.buildBatches(
     lightmaps: List<Bsp.Lightmap?>,
     placements: Map<Int, LightmapPlacement>,
     atlasHeight: Int,
-): List<Batch> {
+    out: MutableList<Batch>,
+) {
     val verticesByTexture = LinkedHashMap<Int, ArrayList<Float>>()
     for (faceIndex in faceIndices) {
         val face = faces.getOrNull(faceIndex) ?: continue
@@ -298,8 +326,8 @@ private fun Bsp.buildBatches(
         }
     }
 
-    return verticesByTexture.mapNotNull { [textureIndex, values] ->
-        if (values.isEmpty()) return@mapNotNull null
+    for ([textureIndex, values] in verticesByTexture) {
+        if (values.isEmpty()) continue
 
         val vertexCount = values.size / VERTEX_FLOATS
         val mesh =
@@ -311,8 +339,8 @@ private fun Bsp.buildBatches(
                 VertexAttribute.TexCoords(0),
                 VertexAttribute.TexCoords(1),
             )
+        out.add(Batch(mapTextures[textureIndex], mesh))
         mesh.setVertices(values.toFloatArray())
-        Batch(mapTextures[textureIndex], mesh)
     }
 }
 

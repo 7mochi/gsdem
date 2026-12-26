@@ -3,15 +3,14 @@ package io.github.nanamochi.gsdem.ui.screen
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.ScreenAdapter
 import com.badlogic.gdx.graphics.Color
-import com.badlogic.gdx.scenes.scene2d.InputEvent
 import com.badlogic.gdx.scenes.scene2d.Stage
 import com.badlogic.gdx.scenes.scene2d.ui.Skin
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener
 import com.badlogic.gdx.utils.ScreenUtils
 import com.badlogic.gdx.utils.viewport.ExtendViewport
 import io.github.nanamochi.gsdem.ui.GsdemGame
+import io.github.nanamochi.gsdem.ui.input.onClick
 import io.github.nanamochi.gsdem.ui.theme.textButton
 
 /** Base screen for the menu screens. */
@@ -28,6 +27,7 @@ internal abstract class BaseScreen(protected val game: GsdemGame) : ScreenAdapte
             setFillParent(true)
             background("background")
         }
+    private var disposed = false
 
     init {
         stage.addActor(root)
@@ -45,20 +45,10 @@ internal abstract class BaseScreen(protected val game: GsdemGame) : ScreenAdapte
                 small -> "small"
                 else -> "default"
             }
-        val button = skin.textButton(text, styleName, small && !selected)
-        button.addListener(
-            object : ClickListener() {
-                override fun clicked(
-                    event: InputEvent?,
-                    x: Float,
-                    y: Float,
-                ) {
-                    action()
-                }
-            }
-        )
 
-        return button
+        return skin.textButton(text, styleName, small && !selected).apply {
+            onClick { action() }
+        }
     }
 
     protected fun schedule(action: () -> Unit) {
@@ -88,6 +78,9 @@ internal abstract class BaseScreen(protected val game: GsdemGame) : ScreenAdapte
     }
 
     override fun dispose() {
+        if (disposed) return
+        disposed = true
+
         if (Gdx.input.inputProcessor === stage) Gdx.input.inputProcessor = null
         stage.dispose()
     }

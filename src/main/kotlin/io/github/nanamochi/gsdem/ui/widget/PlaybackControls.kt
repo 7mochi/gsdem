@@ -8,9 +8,9 @@ import com.badlogic.gdx.scenes.scene2d.ui.Skin
 import com.badlogic.gdx.scenes.scene2d.ui.Slider
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener
 import com.badlogic.gdx.utils.Align
 import io.github.nanamochi.gsdem.ui.Playback
+import io.github.nanamochi.gsdem.ui.input.onClick
 import io.github.nanamochi.gsdem.ui.theme.textButton
 import kotlin.math.floor
 
@@ -144,19 +144,11 @@ internal class PlaybackControls(
     ): TextButton =
         skin.textButton(text, "icon").apply {
             label.setAlignment(Align.center)
-            addListener(
-                object : ClickListener() {
-                    override fun clicked(
-                        event: InputEvent?,
-                        x: Float,
-                        y: Float,
-                    ) {
-                        action()
-                        activity()
-                        refresh()
-                    }
-                }
-            )
+            onClick {
+                action()
+                activity()
+                refresh()
+            }
         }
 
     private fun formatSpeed(speed: Float): String =

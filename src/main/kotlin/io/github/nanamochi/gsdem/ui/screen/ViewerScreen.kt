@@ -6,12 +6,10 @@ import com.badlogic.gdx.InputAdapter
 import com.badlogic.gdx.InputMultiplexer
 import com.badlogic.gdx.ScreenAdapter
 import com.badlogic.gdx.graphics.Color
-import com.badlogic.gdx.scenes.scene2d.InputEvent
 import com.badlogic.gdx.scenes.scene2d.Stage
 import com.badlogic.gdx.scenes.scene2d.Touchable
 import com.badlogic.gdx.scenes.scene2d.ui.Skin
 import com.badlogic.gdx.scenes.scene2d.ui.Table
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener
 import com.badlogic.gdx.utils.ScreenUtils
 import com.badlogic.gdx.utils.viewport.ExtendViewport
 import io.github.nanamochi.gsdem.dem.demo.types.Header
@@ -22,6 +20,7 @@ import io.github.nanamochi.gsdem.simulation.Simulation
 import io.github.nanamochi.gsdem.ui.Playback
 import io.github.nanamochi.gsdem.ui.hud.Hud
 import io.github.nanamochi.gsdem.ui.i18n.Localization
+import io.github.nanamochi.gsdem.ui.input.onClick
 import io.github.nanamochi.gsdem.ui.theme.textButton
 import io.github.nanamochi.gsdem.ui.widget.PlaybackControls
 import java.nio.file.Path
@@ -41,46 +40,38 @@ internal class ViewerScreen(
     private val renderer = simulation.header.openRenderer(content)
     private val hud = Hud(content, simulation.header.isHalfLifeOrAg())
     private val overlayStage = Stage(ExtendViewport(960f, 720f))
-    private val backButton =
-        skin.textButton(localization["viewer.back"], "small", small = true).apply {
-            addListener(
-                object : ClickListener() {
-                    override fun clicked(
-                        event: InputEvent?,
-                        x: Float,
-                        y: Float,
-                    ) {
-                        exit()
-                    }
-                }
-            )
-        }
-    private val backOverlay =
-        Table().apply {
-            setFillParent(true)
-            top().left()
-            pad(10f)
-            touchable = Touchable.childrenOnly
-            add(backButton)
-        }
     private val controls = PlaybackControls(skin, playback)
-    private val controlsOverlay =
-        Table().apply {
-            setFillParent(true)
-            bottom()
-            touchable = Touchable.childrenOnly
-            add(controls).growX().fillX()
-        }
     private val input = InputMultiplexer()
     private var reportedStop = false
     private var exited = false
+    private var disposed = false
 
     init {
         simulation.advanceTo(0.0)
+        val backButton =
+            skin.textButton(localization["viewer.back"], "small", small = true).apply {
+                onClick { exit() }
+            }
+        val backOverlay =
+            Table().apply {
+                setFillParent(true)
+                top().left()
+                pad(10f)
+                touchable = Touchable.childrenOnly
+                add(backButton)
+            }
+        val controlsOverlay =
+            Table().apply {
+                setFillParent(true)
+                bottom()
+                touchable = Touchable.childrenOnly
+                add(controls).growX().fillX()
+            }
+
         overlayStage.addActor(backOverlay)
         overlayStage.addActor(controlsOverlay)
         input.addProcessor(overlayStage)
-        input.addProcessor(hud.inputProcessor)
+        input.addProcessor(hud.textStage)
         input.addProcessor(
             object : InputAdapter() {
                 override fun keyDown(keycode: Int): Boolean =
@@ -187,7 +178,11 @@ internal class ViewerScreen(
     }
 
     override fun dispose() {
+        if (disposed) return
+        disposed = true
+
         if (Gdx.input.inputProcessor === input) Gdx.input.inputProcessor = null
+
         overlayStage.dispose()
         hud.dispose()
         renderer.dispose()

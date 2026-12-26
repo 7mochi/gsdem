@@ -1,15 +1,14 @@
 package io.github.nanamochi.gsdem.ui.screen
 
 import com.badlogic.gdx.Gdx
-import com.badlogic.gdx.scenes.scene2d.InputEvent
 import com.badlogic.gdx.scenes.scene2d.Touchable
 import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton
 import com.badlogic.gdx.scenes.scene2d.ui.Value
-import com.badlogic.gdx.scenes.scene2d.utils.ClickListener
 import io.github.nanamochi.gsdem.ui.GsdemGame
+import io.github.nanamochi.gsdem.ui.input.onClick
 import io.github.nanamochi.gsdem.ui.theme.textButton
 import io.github.nanamochi.gsdem.ui.util.DemoFile
 import io.github.nanamochi.gsdem.ui.util.DemoScanner
@@ -101,7 +100,9 @@ internal class HomeScreen(game: GsdemGame) : BaseScreen(game) {
     }
 
     override fun dispose() {
+        if (disposed) return
         disposed = true
+
         scanScope.cancel()
         super.dispose()
     }
@@ -153,17 +154,7 @@ internal class HomeScreen(game: GsdemGame) : BaseScreen(game) {
 
         return skin.textButton(localization[column.titleKey] + arrow, styleName).apply {
             pad(2f, 0f, 2f, 0f)
-            addListener(
-                object : ClickListener() {
-                    override fun clicked(
-                        event: InputEvent?,
-                        x: Float,
-                        y: Float,
-                    ) {
-                        sortBy(column)
-                    }
-                }
-            )
+            onClick { sortBy(column) }
         }
     }
 
@@ -189,17 +180,7 @@ internal class HomeScreen(game: GsdemGame) : BaseScreen(game) {
             .fillX()
         row.add(cellLabel(demo.recordedAtText ?: "", "hint")).left().width(dateWidth).fillX()
         row.add(cellLabel(demo.kind, "hint")).left().width(typeWidth).fillX()
-        row.addListener(
-            object : ClickListener() {
-                override fun clicked(
-                    event: InputEvent?,
-                    x: Float,
-                    y: Float,
-                ) {
-                    schedule { game.openDemo(demo.path) }
-                }
-            }
-        )
+        row.onClick { schedule { game.openDemo(demo.path) } }
 
         return row
     }

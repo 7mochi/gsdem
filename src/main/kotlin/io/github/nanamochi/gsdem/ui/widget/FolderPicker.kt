@@ -16,6 +16,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Value
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener
 import com.badlogic.gdx.utils.Array as GdxArray
 import io.github.nanamochi.gsdem.ui.i18n.Localization
+import io.github.nanamochi.gsdem.ui.input.onClick
 import io.github.nanamochi.gsdem.ui.theme.textButton
 import java.nio.file.Files
 import java.nio.file.Path
@@ -74,30 +75,14 @@ private constructor(
             }
         )
 
-        val cancelButton = skin.textButton(localization["folderPicker.cancel"])
-        cancelButton.addListener(
-            object : ClickListener() {
-                override fun clicked(
-                    event: InputEvent?,
-                    x: Float,
-                    y: Float,
-                ) {
-                    remove()
-                }
+        val cancelButton =
+            skin.textButton(localization["folderPicker.cancel"]).apply {
+                onClick { remove() }
             }
-        )
-        val selectButton = skin.textButton(localization["folderPicker.select"])
-        selectButton.addListener(
-            object : ClickListener() {
-                override fun clicked(
-                    event: InputEvent?,
-                    x: Float,
-                    y: Float,
-                ) {
-                    chooseCurrent()
-                }
+        val selectButton =
+            skin.textButton(localization["folderPicker.select"]).apply {
+                onClick { chooseCurrent() }
             }
-        )
 
         val bottomTable = Table()
         bottomTable.add(cancelButton).growX().fillX().padRight(8f)

@@ -1,7 +1,30 @@
 package io.github.nanamochi.gsdem.ui.hud
 
 import com.badlogic.gdx.graphics.Color
+import com.badlogic.gdx.graphics.g2d.BitmapFont
+import com.badlogic.gdx.graphics.g2d.GlyphLayout
+import com.badlogic.gdx.scenes.scene2d.ui.Label
+import com.badlogic.gdx.utils.Align
 import kotlin.math.roundToInt
+
+internal const val HUD_TEXT_SIZE = 13f
+
+internal fun hudLabel(
+    font: BitmapFont,
+    text: String,
+    color: Color,
+    rows: Float,
+): Label =
+    Label(text, Label.LabelStyle(font, color)).apply {
+        setFontScale(rows / HUD_TEXT_SIZE)
+        setAlignment(Align.left)
+    }
+
+internal fun hudTextWidth(
+    font: BitmapFont,
+    text: String,
+    rows: Float = HUD_TEXT_SIZE,
+): Float = GlyphLayout(font, text).width * (rows / HUD_TEXT_SIZE)
 
 internal data class TextPart(val text: String, val color: Color)
 
