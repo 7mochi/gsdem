@@ -128,6 +128,45 @@ class NetworkDecoder(private val protocol: Protocol) {
         decodePayload(sequence, payload.copyOfRange(LEGACY_NETWORK_HEADER, payload.size), onMessage)
     }
 
+    internal fun copy(): NetworkDecoder {
+        val copy = NetworkDecoder(protocol)
+        copy.schemas.clear()
+        copy.schemas.putAll(schemas)
+        copy.userMessages.clear()
+        copy.userMessages.addAll(userMessages)
+        copy.baselines = baselines.toMap()
+        copy.instanced = instanced.toList()
+        copy.history.clear()
+        copy.history.addAll(history)
+        copy.clientHistory.clear()
+        copy.clientHistory.addAll(clientHistory)
+        copy.playerMap.clear()
+        copy.playerMap.putAll(playerMap)
+        copy.eventNames.clear()
+        copy.eventNames.putAll(eventNames)
+        copy.chatLines.clear()
+        copy.chatLines.addAll(chatLines)
+        copy.kills.clear()
+        copy.kills.addAll(kills)
+        copy.events.clear()
+        copy.events.addAll(events)
+        copy.scores.clear()
+        copy.scores.putAll(scores)
+        copy.teamScores.clear()
+        copy.teamScores.putAll(teamScores)
+        copy.spectators.clear()
+        copy.spectators.addAll(spectators)
+        copy.teamPlay = teamPlay
+        copy.status = status
+        copy.maxClients = maxClients
+        copy.playerNum = playerNum
+        copy.hltv = hltv
+        copy.timeBits = timeBits
+        copy.segment = segment
+
+        return copy
+    }
+
     private fun decodePayload(
         sequence: Long,
         payload: ByteArray,

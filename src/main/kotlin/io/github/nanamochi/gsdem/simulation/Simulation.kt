@@ -20,10 +20,12 @@ import io.github.nanamochi.gsdem.simulation.state.ScoreRow
 import io.github.nanamochi.gsdem.simulation.state.Status
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.TreeMap
 import kotlinx.io.bytestring.ByteString
 import kotlinx.io.bytestring.decodeToString
 
 private const val DEFAULT_FOV = 90f
+private const val CHECKPOINT_INTERVAL = 10.0
 
 /** Last applied group, session number and simulation time. */
 data class Position(val group: Long, val segment: Int, val time: Double)
@@ -46,6 +48,11 @@ class Simulation(bytes: ByteArray) {
     private var legacyViewHeight = 0f
     private var legacyPunchAngle = Vector3.Zero.cpy()
     private var clientState = initialState()
+    private val checkpoints = TreeMap<Double, Checkpoint>()
+
+    init {
+        checkpoints[0.0] = captureCheckpoint(0.0)
+    }
 
     val header: Header
         get() = reader.header
@@ -86,7 +93,12 @@ class Simulation(bytes: ByteArray) {
     /** Applies every group up to [seconds]. A lower value restarts from the first group. */
     fun advanceTo(seconds: Double) {
         val target = seconds.coerceAtLeast(0.0)
-        if (target < reached) reset()
+        if (target < reached) {
+            restoreCheckpoint(target)
+        } else {
+            val checkpoint = checkpoints.floorEntry(target)?.value
+            if (checkpoint != null && checkpoint.time > reached) restoreCheckpoint(checkpoint.time)
+        }
         while (true) {
             val group = peek() ?: break
             if (group.time > target) break
@@ -174,7 +186,65 @@ class Simulation(bytes: ByteArray) {
         }
         positionState = Position(group.number, networkDecoder.segment, group.time)
         if (group.time > reached) reached = group.time
+        saveCheckpoint(group.time)
     }
+
+    private fun saveCheckpoint(time: Double) {
+        if (checkpoints.containsKey(time)) return
+
+        val previous = checkpoints.floorEntry(time)
+        if (previous != null) {
+            val checkpoint = previous.value
+            if (time - checkpoint.time < CHECKPOINT_INTERVAL) return
+        }
+
+        checkpoints[time] = captureCheckpoint(time)
+    }
+
+    private fun restoreCheckpoint(target: Double) {
+        val checkpoint = checkpoints.floorEntry(target)?.value ?: return
+
+        frameReader.restore(checkpoint.frameReader)
+        networkDecoder = checkpoint.decoder.copy()
+        legacySimOrigin = checkpoint.legacySimOrigin.cpy()
+        legacyViewHeight = checkpoint.legacyViewHeight
+        legacyPunchAngle = checkpoint.legacyPunchAngle.cpy()
+        clientState = checkpoint.clientState
+        positionState = checkpoint.position
+        reached = checkpoint.reach
+        exhausted = checkpoint.exhausted
+        stoppedState = checkpoint.stopped
+        next = null
+    }
+
+    private fun captureCheckpoint(time: Double): Checkpoint =
+        Checkpoint(
+            time = time,
+            decoder = networkDecoder.copy(),
+            frameReader = frameReader.state(),
+            legacySimOrigin = legacySimOrigin.cpy(),
+            legacyViewHeight = legacyViewHeight,
+            legacyPunchAngle = legacyPunchAngle.cpy(),
+            clientState = clientState,
+            position = positionState,
+            reach = reached,
+            exhausted = exhausted,
+            stopped = stoppedState,
+        )
+
+    private data class Checkpoint(
+        val time: Double,
+        val decoder: NetworkDecoder,
+        val frameReader: FrameReader.State,
+        val legacySimOrigin: Vector3,
+        val legacyViewHeight: Float,
+        val legacyPunchAngle: Vector3,
+        val clientState: ClientState,
+        val position: Position?,
+        val reach: Double,
+        val exhausted: Boolean,
+        val stopped: SimulationException?,
+    )
 
     private fun dispatch(record: Record) {
         when (val body = record.body) {

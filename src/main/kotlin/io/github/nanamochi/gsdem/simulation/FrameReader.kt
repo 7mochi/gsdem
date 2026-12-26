@@ -37,9 +37,23 @@ data class FrameGroup(
 
 /** Reads demo records grouped by directory entry and frame number. */
 class FrameReader(private val reader: DemoReader) {
+    internal class State(
+        internal val at: FrameCursor?,
+        internal val ahead: AheadRecord?,
+        internal val nextGroupNumber: Long,
+    )
+
     private var at: FrameCursor? = entryStart(0)
     private var ahead: AheadRecord? = null
     private var nextGroupNumber: Long = 0
+
+    internal fun state(): State = State(at, ahead, nextGroupNumber)
+
+    internal fun restore(state: State) {
+        at = state.at
+        ahead = state.ahead
+        nextGroupNumber = state.nextGroupNumber
+    }
 
     private fun entryStart(entry: Int): FrameCursor? =
         if (entry >= reader.entries.size) null else reader.frameCursor(entry)
@@ -88,7 +102,7 @@ class FrameReader(private val reader: DemoReader) {
     }
 }
 
-private data class AheadRecord(val entry: Int, val frame: LocatedFrame)
+internal data class AheadRecord(val entry: Int, val frame: LocatedFrame)
 
 private data class GroupKey(val entry: Int, val frameNumber: Int)
 
