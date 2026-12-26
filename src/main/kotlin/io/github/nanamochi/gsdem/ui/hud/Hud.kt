@@ -2,6 +2,7 @@ package io.github.nanamochi.gsdem.ui.hud
 
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Input
+import com.badlogic.gdx.InputProcessor
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.GL20
 import com.badlogic.gdx.graphics.Pixmap
@@ -72,7 +73,6 @@ internal class Hud(
     private var font: BitmapFont = generator.createHudFont(hudFontSize)
     private val batch = SpriteBatch()
     private val white = whiteTexture()
-    private val stage = Stage(ScreenViewport())
     private val projection = Matrix4()
     private val chatTable = Table().apply { setFillParent(true) }
     private val killFeedTable = Table().apply { setFillParent(true) }
@@ -96,11 +96,14 @@ internal class Hud(
     private var weaponChanged = 0f
     private var scoreboardPlayers: List<PlayerInfo>? = null
 
+    val inputProcessor: InputProcessor
+        field = Stage(ScreenViewport())
+
     init {
         miniStage.addActor(miniScoreboardTable)
-        stage.addActor(chatTable)
-        stage.addActor(killFeedTable)
-        stage.addActor(scoreboardTable)
+        inputProcessor.addActor(chatTable)
+        inputProcessor.addActor(killFeedTable)
+        inputProcessor.addActor(scoreboardTable)
     }
 
     fun render(delta: Float, state: ClientState, serverTime: Float) {
@@ -118,8 +121,8 @@ internal class Hud(
         batch.end()
 
         updateText(chat, kills, scoreRows, map, players, serverTime)
-        stage.act(delta)
-        stage.draw()
+        inputProcessor.act(delta)
+        inputProcessor.draw()
         if (halfLifeOrAg) {
             miniStage.act(delta)
             miniStage.draw()
@@ -145,12 +148,12 @@ internal class Hud(
         }
 
         projection.setToOrtho2D(0f, 0f, width.toFloat(), height.toFloat())
-        stage.viewport.update(width, height, true)
+        inputProcessor.viewport.update(width, height, true)
         miniStage.viewport.update(width, height, true)
     }
 
     override fun dispose() {
-        stage.dispose()
+        inputProcessor.dispose()
         miniStage.dispose()
         batch.dispose()
         white.dispose()

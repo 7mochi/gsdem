@@ -10,11 +10,11 @@ test:
 spotless:
     ./gradlew spotlessApply
 
-run game demo:
-    ./gradlew run --args="--game {{quote(game)}} --demo {{quote(demo)}}"
-
-cli:
+ui:
     ./gradlew run
+
+cli game demo:
+    ./gradlew run --args="--game {{quote(game)}} --demo {{quote(demo)}}"
 
 clean:
     ./gradlew clean

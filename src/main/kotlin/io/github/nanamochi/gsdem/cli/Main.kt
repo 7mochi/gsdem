@@ -3,16 +3,15 @@ package io.github.nanamochi.gsdem.cli
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.main
 import com.github.ajalt.clikt.parameters.options.option
-import com.github.ajalt.clikt.parameters.options.required
-import io.github.nanamochi.gsdem.ui.launchViewer
+import io.github.nanamochi.gsdem.ui.launchApp
 import java.nio.file.Path
 
 internal class GsdemCommand : CliktCommand(name = "gsdem") {
-    private val game by option("--game", help = "Half-Life install directory").required()
-    private val demo by option("--demo", help = "GoldSrc demo file").required()
+    private val game by option("--game", help = "Half-Life install directory")
+    private val demo by option("--demo", help = "GoldSrc demo file to open directly")
 
     override fun run() {
-        launchViewer(Path.of(game), Path.of(demo))
+        launchApp(game?.let { Path.of(it) }, demo?.let { Path.of(it) })
     }
 }
 
