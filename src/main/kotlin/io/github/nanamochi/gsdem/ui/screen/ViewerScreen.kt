@@ -10,6 +10,7 @@ import com.badlogic.gdx.scenes.scene2d.Stage
 import com.badlogic.gdx.scenes.scene2d.Touchable
 import com.badlogic.gdx.scenes.scene2d.ui.Skin
 import com.badlogic.gdx.scenes.scene2d.ui.Table
+import com.badlogic.gdx.utils.Align
 import com.badlogic.gdx.utils.ScreenUtils
 import com.badlogic.gdx.utils.viewport.ExtendViewport
 import io.github.nanamochi.gsdem.dem.demo.types.Header
@@ -46,6 +47,7 @@ internal class ViewerScreen(
     private val hud = Hud(content, profile, localization, hudScale)
     private val overlayStage = Stage(ExtendViewport(960f, 720f))
     private val controls = PlaybackControls(skin, playback)
+    private val backOverlay: Table
     private val input = InputMultiplexer()
     private var reportedStop = false
     private var exited = false
@@ -54,16 +56,22 @@ internal class ViewerScreen(
     init {
         simulation.advanceTo(0.0)
         val backButton =
-            skin.textButton(localization["viewer.back"], "small", small = true).apply {
+            skin.textButton(localization["viewer.back"], "icon", small = true).apply {
+                label.setAlignment(Align.center)
                 onClick { exit() }
             }
-        val backOverlay =
+        val backBar =
+            Table().apply {
+                background = skin.getDrawable("control-bar")
+                add(backButton)
+            }
+        backOverlay =
             Table().apply {
                 setFillParent(true)
                 top().left()
                 pad(10f)
                 touchable = Touchable.childrenOnly
-                add(backButton)
+                add(backBar)
             }
         val controlsOverlay =
             Table().apply {
@@ -171,6 +179,8 @@ internal class ViewerScreen(
         controls.refresh()
 
         overlayStage.act(delta)
+        backOverlay.isVisible = controls.isVisible
+        backOverlay.color.a = controls.color.a
         overlayStage.draw()
     }
 
