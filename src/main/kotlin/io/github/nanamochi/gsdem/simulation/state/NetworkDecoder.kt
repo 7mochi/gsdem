@@ -286,9 +286,16 @@ class NetworkDecoder(private val protocol: Protocol) {
 
         val hash = message.hash.toByteArray()
         val zeroHash = hash.isNotEmpty() && hash.all { it == 0.toByte() }
+        val hltv = info.userinfoValue("*hltv".encodeToByteArray()) != null
         val bot = zeroHash || info.userinfoValue("*bot".encodeToByteArray()) != null
 
         val previous = playerMap[message.slot]
+        val steamId =
+            if (hltv) {
+                null
+            } else {
+                info.userinfoString("*sid")?.let(::parseSteamId) ?: previous?.steamId
+            }
         playerMap[message.slot] =
             PlayerInfo(
                 message.slot,
@@ -302,7 +309,8 @@ class NetworkDecoder(private val protocol: Protocol) {
                 info.userinfoString("model") ?: previous?.model,
                 info.userinfoInt("topcolor") ?: previous?.topColor,
                 info.userinfoInt("bottomcolor") ?: previous?.bottomColor,
-                info.userinfoString("*sid")?.let(::parseSteamId) ?: previous?.steamId,
+                steamId,
+                hltv,
             )
     }
 

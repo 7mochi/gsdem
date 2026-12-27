@@ -42,6 +42,7 @@ data class PlayerInfo(
     val topColor: Int? = null,
     val bottomColor: Int? = null,
     val steamId: Long? = null,
+    val hltv: Boolean = false,
 )
 
 /** HUD values for the recorded player. */

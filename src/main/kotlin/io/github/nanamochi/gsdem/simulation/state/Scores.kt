@@ -156,7 +156,7 @@ internal class Scores {
         val spectatorRows = ArrayList<ScoreboardPlayer>()
 
         for ([entity, score] in players) {
-            val [_, _, name, bot, _, _, team, _, _, _, _, steamId] =
+            val [_, _, name, bot, _, _, team, _, _, _, _, steamId, hltv] =
                 playerForEntity(entity) ?: continue
             if (name.isEmpty()) continue
 
@@ -170,6 +170,7 @@ internal class Scores {
                     loss = loss,
                     steamId = steamId,
                     bot = bot,
+                    hltv = hltv,
                     recorder = entity == recorderEntity,
                 )
             if (entity in spectators) {
@@ -269,6 +270,7 @@ data class ScoreboardPlayer(
     val loss: Long?,
     val steamId: Long?,
     val bot: Boolean,
+    val hltv: Boolean,
     val recorder: Boolean,
 )
 

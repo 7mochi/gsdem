@@ -36,13 +36,14 @@ internal class Ag(
     }
 
     override fun playerId(player: ScoreboardPlayer): String? =
-        if (player.bot) {
-            localization["scoreboard.bot"]
-        } else {
-            player.steamId?.let { id ->
-                val account = id - 76_561_197_960_265_728L
-                "0:${account and 1L}:${account ushr 1}"
-            }
+        when {
+            player.hltv -> localization["scoreboard.hltv"]
+            player.bot -> localization["scoreboard.bot"]
+            else ->
+                player.steamId?.let { id ->
+                    val account = id - 76_561_197_960_265_728L
+                    "0:${account and 1L}:${account ushr 1}"
+                }
         }
 
     override fun latencyText(
