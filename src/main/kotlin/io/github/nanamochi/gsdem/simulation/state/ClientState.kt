@@ -25,6 +25,7 @@ data class ClientState(
     val kills: List<KillNotice>,
     val events: List<GameEvent>,
     val scoreRows: List<ScoreRow>,
+    val scoreboard: ScoreboardState,
 )
 
 /** Player slot metadata from userinfo, game messages or legacy updates. */
@@ -40,6 +41,7 @@ data class PlayerInfo(
     val model: String? = null,
     val topColor: Int? = null,
     val bottomColor: Int? = null,
+    val steamId: Long? = null,
 )
 
 /** HUD values for the recorded player. */
@@ -74,13 +76,6 @@ data class Ammo(
     val bullets: Int = 0,
     val cells: Int = 0,
     val rockets: Int = 0,
-)
-
-/** One row of the mini-scoreboard. */
-data class ScoreRow(
-    val name: String,
-    val frags: Int,
-    val teamNumber: Int,
 )
 
 /** Decoded fields of one entity. */

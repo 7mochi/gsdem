@@ -4,6 +4,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.*
 import io.github.nanamochi.gsdem.ui.GsdemGame
 import io.github.nanamochi.gsdem.ui.HUD_SCALE_MAX
 import io.github.nanamochi.gsdem.ui.HUD_SCALE_MIN
+import io.github.nanamochi.gsdem.ui.hud.scoreboard.ScoreboardStyle
 import io.github.nanamochi.gsdem.ui.i18n.Language
 import io.github.nanamochi.gsdem.ui.input.onChange
 import io.github.nanamochi.gsdem.ui.theme.Palette
@@ -76,6 +77,25 @@ internal class SettingsScreen(game: GsdemGame) : BaseScreen(game) {
         hudScaleControls.add(hudScaleLabel).width(48f).right()
         content.add(Label(localization["settings.hudScale"], skin)).width(180f)
         content.add(hudScaleControls).growX().fillX().row()
+
+        val scoreboardStyleControls = Table()
+        for (style in ScoreboardStyle.entries) {
+            scoreboardStyleControls
+                .add(
+                    button(
+                        localization[style.labelKey],
+                        selected = style == game.settings.scoreboardStyle,
+                    ) {
+                        changeScoreboardStyle(style)
+                    }
+                )
+                .growX()
+                .fillX()
+                .padBottom(4f)
+                .row()
+        }
+        content.add(Label(localization["settings.scoreboardStyle"], skin)).width(180f)
+        content.add(scoreboardStyleControls).growX().fillX().row()
 
         val themeControls = Table()
         for (theme in Palette.entries) {
@@ -222,6 +242,16 @@ internal class SettingsScreen(game: GsdemGame) : BaseScreen(game) {
     private fun changeHudScale(percent: Int) {
         hudScaleLabel.setText("$percent%")
         game.settings.hudScale = percent / 100f
+    }
+
+    private fun changeScoreboardStyle(style: ScoreboardStyle) {
+        if (style == game.settings.scoreboardStyle) return
+        if (!saveInstall()) return
+
+        game.settings.demoFolders = folders.toList()
+        game.settings.scoreboardStyle = style
+        game.settings.save()
+        schedule { game.showSettings() }
     }
 
     private fun changeTheme(theme: Palette) {

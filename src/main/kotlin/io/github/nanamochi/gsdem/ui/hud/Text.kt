@@ -5,6 +5,7 @@ import com.badlogic.gdx.graphics.g2d.BitmapFont
 import com.badlogic.gdx.graphics.g2d.GlyphLayout
 import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.utils.Align
+import io.github.nanamochi.gsdem.simulation.state.PlayerInfo
 import kotlin.math.roundToInt
 
 internal const val HUD_TEXT_SIZE = 13f
@@ -14,9 +15,10 @@ internal fun hudLabel(
     text: String,
     color: Color,
     rows: Float,
+    scale: Float = 1f,
 ): Label =
     Label(text, Label.LabelStyle(font, color)).apply {
-        setFontScale(rows / HUD_TEXT_SIZE)
+        setFontScale(rows / HUD_TEXT_SIZE * scale)
         setAlignment(Align.left)
     }
 
@@ -24,7 +26,8 @@ internal fun hudTextWidth(
     font: BitmapFont,
     text: String,
     rows: Float = HUD_TEXT_SIZE,
-): Float = GlyphLayout(font, text).width * (rows / HUD_TEXT_SIZE)
+    scale: Float = 1f,
+): Float = GlyphLayout(font, text).width * (rows / HUD_TEXT_SIZE) * scale
 
 internal data class TextPart(val text: String, val color: Color)
 
@@ -103,3 +106,17 @@ private fun Color.hex(): String =
         (g * 255f).roundToInt().coerceIn(0, 255),
         (b * 255f).roundToInt().coerceIn(0, 255),
     )
+
+internal fun PlayerInfo?.nameAndTeam(): Pair<String?, String?> {
+    if (this == null) return null to null
+
+    val [_, _, name, _, _, _, team, _] = this
+    return name to team
+}
+
+internal fun Float.isFresh(serverTime: Float, seconds: Float): Boolean {
+    if (serverTime <= 0f) return true
+
+    val age = serverTime - this
+    return age >= -0.05f && age <= seconds
+}

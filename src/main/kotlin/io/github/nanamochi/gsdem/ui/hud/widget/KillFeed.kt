@@ -1,4 +1,4 @@
-package io.github.nanamochi.gsdem.ui.hud
+package io.github.nanamochi.gsdem.ui.hud.widget
 
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.g2d.BitmapFont
@@ -7,6 +7,21 @@ import com.badlogic.gdx.scenes.scene2d.ui.Image
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable
 import io.github.nanamochi.gsdem.simulation.state.KillNotice
+import io.github.nanamochi.gsdem.ui.hud.HUD_LIST
+import io.github.nanamochi.gsdem.ui.hud.HUD_SCREEN_HEIGHT
+import io.github.nanamochi.gsdem.ui.hud.HUD_SCREEN_WIDTH
+import io.github.nanamochi.gsdem.ui.hud.HUD_TEXT_SIZE
+import io.github.nanamochi.gsdem.ui.hud.KILL_ICON_COLOR
+import io.github.nanamochi.gsdem.ui.hud.Sprites
+import io.github.nanamochi.gsdem.ui.hud.TEAMKILL_ICON_COLOR
+import io.github.nanamochi.gsdem.ui.hud.colorize
+import io.github.nanamochi.gsdem.ui.hud.hudLabel
+import io.github.nanamochi.gsdem.ui.hud.isFresh
+import io.github.nanamochi.gsdem.ui.hud.nameAndTeam
+import io.github.nanamochi.gsdem.ui.hud.teamColor
+import io.github.nanamochi.gsdem.ui.hud.toColorizedString
+import kotlin.math.max
+import kotlin.math.min
 
 private const val KILL_TOP = 34f
 private const val KILL_STEP = 20f
@@ -15,14 +30,23 @@ private const val KILL_MARGIN = 8f
 
 internal class KillFeed(
     private val sprites: Sprites,
-    private val halfLifeOrAg: Boolean,
+    private val colorTags: Boolean,
     private val scaleFactor: Float = 1f,
 ) : Table() {
     private var font: BitmapFont? = null
     private var lastKills: List<KillNotice>? = null
+    private val baseScale: Float
+        get() = stage.viewport.worldHeight / HUD_SCREEN_HEIGHT
 
     private val hudScale: Float
-        get() = stage.viewport.worldHeight / HUD_SCREEN_HEIGHT * scaleFactor
+        get() =
+            min(
+                stage.viewport.worldWidth / HUD_SCREEN_WIDTH,
+                stage.viewport.worldHeight / HUD_SCREEN_HEIGHT,
+            ) * scaleFactor
+
+    private val fontScaleRatio: Float
+        get() = hudScale / (baseScale * max(1f, scaleFactor))
 
     init {
         setFillParent(true)
@@ -55,9 +79,10 @@ internal class KillFeed(
                 row.add(
                         hudLabel(
                             labelFont,
-                            (killerName ?: "").colorize(team, halfLifeOrAg).toColorizedString(),
+                            (killerName ?: "").colorize(team, colorTags).toColorizedString(),
                             Color.WHITE,
                             HUD_TEXT_SIZE,
+                            fontScaleRatio,
                         )
                     )
                     .padRight(KILL_GAP * hudScale)
@@ -78,9 +103,10 @@ internal class KillFeed(
             row.add(
                     hudLabel(
                         labelFont,
-                        (victimName ?: "").colorize(team, halfLifeOrAg).toColorizedString(),
+                        (victimName ?: "").colorize(team, colorTags).toColorizedString(),
                         Color.WHITE,
                         HUD_TEXT_SIZE,
+                        fontScaleRatio,
                     )
                 )
                 .right()

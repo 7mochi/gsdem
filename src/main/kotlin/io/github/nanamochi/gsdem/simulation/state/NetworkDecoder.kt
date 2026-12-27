@@ -18,6 +18,7 @@ import io.github.nanamochi.gsdem.dem.message.SvcEventReliable
 import io.github.nanamochi.gsdem.dem.message.SvcHltv
 import io.github.nanamochi.gsdem.dem.message.SvcNewUserMsg
 import io.github.nanamochi.gsdem.dem.message.SvcPacketEntities
+import io.github.nanamochi.gsdem.dem.message.SvcPings
 import io.github.nanamochi.gsdem.dem.message.SvcPrint
 import io.github.nanamochi.gsdem.dem.message.SvcResourceList
 import io.github.nanamochi.gsdem.dem.message.SvcServerInfo
@@ -70,10 +71,7 @@ class NetworkDecoder(private val protocol: Protocol) {
     private val chatLines = ArrayList<ChatMessage>()
     private val kills = ArrayList<KillNotice>()
     private val events = ArrayList<GameEvent>()
-    private val scores = TreeMap<Int, PlayerScore>()
-    private val teamScores = TreeMap<String, Pair<Int, Int>>()
-    private val spectators = HashSet<Int>()
-    private var teamPlay = false
+    private var scores = Scores()
 
     var status: Status = Status()
         private set
@@ -106,7 +104,10 @@ class NetworkDecoder(private val protocol: Protocol) {
         get() = events.toList()
 
     val scoreRows: List<ScoreRow>
-        get() = buildScoreRows()
+        get() = scores.rows(::playerForEntity)
+
+    val scoreboard: ScoreboardState
+        get() = scores.scoreboard(::playerForEntity, (playerNum + 1) and 0xFF)
 
     fun latestSnapshot(): Snapshot? = history.lastOrNull()
 
@@ -150,13 +151,7 @@ class NetworkDecoder(private val protocol: Protocol) {
         copy.kills.addAll(kills)
         copy.events.clear()
         copy.events.addAll(events)
-        copy.scores.clear()
-        copy.scores.putAll(scores)
-        copy.teamScores.clear()
-        copy.teamScores.putAll(teamScores)
-        copy.spectators.clear()
-        copy.spectators.addAll(spectators)
-        copy.teamPlay = teamPlay
+        copy.scores = scores.copy()
         copy.status = status
         copy.maxClients = maxClients
         copy.playerNum = playerNum
@@ -205,8 +200,10 @@ class NetworkDecoder(private val protocol: Protocol) {
             is SvcServerInfo -> {
                 Protocols.select(protocol.demoProtocol, message.protocol)
                 resetSession(message.maxClients, message.playerNum)
+                scores.setServerName(message.hostName.decodeToString())
             }
             is LegacySvcServerInfo -> resetSession(message.maxClients, message.playerNum)
+            is SvcPings -> scores.applyPings(message.packed)
             is SvcDeltaDescription -> schemas[message.schema.nameLossy()] = message.schema
             is SvcNewUserMsg -> {
                 if (message.id in userMessages.indices) userMessages[message.id] = message.def
@@ -260,10 +257,7 @@ class NetworkDecoder(private val protocol: Protocol) {
         chatLines.clear()
         kills.clear()
         events.clear()
-        scores.clear()
-        teamScores.clear()
-        spectators.clear()
-        teamPlay = false
+        scores.reset()
         status = Status()
     }
 
@@ -308,6 +302,7 @@ class NetworkDecoder(private val protocol: Protocol) {
                 info.userinfoString("model") ?: previous?.model,
                 info.userinfoInt("topcolor") ?: previous?.topColor,
                 info.userinfoInt("bottomcolor") ?: previous?.bottomColor,
+                info.userinfoString("*sid")?.let(::parseSteamId) ?: previous?.steamId,
             )
     }
 
@@ -427,9 +422,9 @@ class NetworkDecoder(private val protocol: Protocol) {
             if (body.size >= 9) {
                 body.shortAt(7).coerceIn(0, 255)
             } else {
-                scores[slot]?.teamNumber ?: 0
+                scores.teamNumber(entity) ?: 0
             }
-        scores[slot] = PlayerScore(frags, deaths, teamNumber)
+        scores.setScore(entity, frags, deaths, teamNumber)
         val previous = playerMap[slot]
         playerMap[slot] =
             previous?.copy(frags = frags, deaths = deaths, teamNumber = teamNumber)
@@ -439,67 +434,23 @@ class NetworkDecoder(private val protocol: Protocol) {
     private fun applyTeamScore(body: ByteArray) {
         val end = body.indexOf(0)
         if (end < 0 || body.size < end + 5) return
-        val name = body.decodeToString(0, end).lowercase()
-        teamScores[name] = body.shortAt(end + 1) to body.shortAt(end + 3)
+        scores.setTeamScore(
+            body.decodeToString(0, end),
+            body.shortAt(end + 1),
+            body.shortAt(end + 3),
+        )
     }
 
     private fun applySpectator(body: ByteArray) {
         if (body.size < 2) return
         val entity = body[0].toInt() and 0xFF
         if (entity == 0) return
-        val slot = entity - 1
-        if (body[1].toInt() != 0) spectators.add(slot) else spectators.remove(slot)
+        scores.setSpectator(entity, body[1].toInt() != 0)
     }
 
     private fun applyGameMode(body: ByteArray) {
         if (body.isEmpty()) return
-        teamPlay = body[0].toInt() != 0
-    }
-
-    private fun buildScoreRows(): List<ScoreRow> {
-        val present = ArrayList<Pair<PlayerInfo, PlayerScore>>()
-        for ([slot, score] in scores) {
-            val player = playerMap[slot] ?: continue
-            if (player.name.isEmpty()) continue
-            present.add(player to score)
-        }
-        val rows = ArrayList<Pair<String, PlayerScore>>()
-        if (teamPlay) {
-            val sides = ArrayList<Pair<String, PlayerScore>>()
-            for ([player, score] in present) {
-                val team = player.team?.takeIf { it.isNotEmpty() } ?: continue
-                val at = sides.indexOfFirst { [name, _] -> name.equals(team, ignoreCase = true) }
-                if (at >= 0) {
-                    val [name, sum] = sides[at]
-                    sides[at] =
-                        name to
-                            PlayerScore(
-                                frags = sum.frags + score.frags,
-                                deaths = sum.deaths + score.deaths,
-                                teamNumber = sum.teamNumber,
-                            )
-                } else {
-                    sides.add(team to score)
-                }
-            }
-            for ([name, score] in sides) {
-                val finalScore =
-                    teamScores[name.lowercase()]?.let { [frags, deaths] ->
-                        PlayerScore(frags, deaths, score.teamNumber)
-                    } ?: score
-                rows.add(name to finalScore)
-            }
-        } else {
-            for ([player, score] in present) {
-                if (player.slot !in spectators) rows.add(player.name to score)
-            }
-        }
-        return rows
-            .sortedWith(
-                compareByDescending<Pair<String, PlayerScore>> { [_, score] -> score.frags }
-                    .thenBy { [_, score] -> score.deaths }
-            )
-            .map { [name, score] -> ScoreRow(name, score.frags, score.teamNumber) }
+        scores.setTeamPlay(body[0].toInt() != 0)
     }
 
     private fun applyTeamInfo(body: ByteArray) {
@@ -792,12 +743,6 @@ private fun <T> ArrayList<T>.addBounded(value: T) {
     if (size == MAX_FEED) removeAt(0)
     add(value)
 }
-
-private data class PlayerScore(
-    val frags: Int,
-    val deaths: Int,
-    val teamNumber: Int,
-)
 
 private data class ClientEntry(
     val sequence: Long,

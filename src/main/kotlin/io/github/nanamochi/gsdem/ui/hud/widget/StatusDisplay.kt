@@ -1,4 +1,4 @@
-package io.github.nanamochi.gsdem.ui.hud
+package io.github.nanamochi.gsdem.ui.hud.widget
 
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.graphics.GL20
@@ -7,19 +7,21 @@ import com.badlogic.gdx.graphics.g2d.Batch
 import com.badlogic.gdx.graphics.g2d.SpriteBatch
 import com.badlogic.gdx.scenes.scene2d.Actor
 import io.github.nanamochi.gsdem.simulation.state.Status
+import io.github.nanamochi.gsdem.ui.hud.HUD_COLOR
+import io.github.nanamochi.gsdem.ui.hud.HUD_LIST
+import io.github.nanamochi.gsdem.ui.hud.HUD_SCREEN_HEIGHT
+import io.github.nanamochi.gsdem.ui.hud.HUD_SCREEN_WIDTH
+import io.github.nanamochi.gsdem.ui.hud.HURT_COLOR
+import io.github.nanamochi.gsdem.ui.hud.Icon
+import io.github.nanamochi.gsdem.ui.hud.Sprites
+import io.github.nanamochi.gsdem.ui.hud.scaled
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 private const val LEAST = 100f
 private const val CHANGE_FADE = 100f
-private const val CHANGE_BOOST = 128f
-private const val FADE_PER_SECOND = 20f
-private const val AMMO_FADE = 200f
-private const val HURT = 25
-private const val DYING = 15
-private const val ARMOUR_ACROSS = 1f / 5f
-private const val AMMO_ROOM = 8f
 private const val RESERVE_ROOM = 4f
 
 internal class StatusDisplay(
@@ -41,7 +43,11 @@ internal class StatusDisplay(
         get() = stage.viewport.worldHeight
 
     private val hudScale: Float
-        get() = stage.viewport.worldHeight / HUD_SCREEN_HEIGHT * scaleFactor
+        get() =
+            min(
+                stage.viewport.worldWidth / HUD_SCREEN_WIDTH,
+                stage.viewport.worldHeight / HUD_SCREEN_HEIGHT,
+            ) * scaleFactor
 
     private val hudWidth: Float
         get() = stage.viewport.worldWidth / hudScale
@@ -110,9 +116,9 @@ internal class StatusDisplay(
         row: Float,
     ) {
         var brightness = readingBrightness(healthChanged)
-        if (health <= DYING) brightness = 255f
+        if (health <= 15) brightness = 255f
 
-        val color = if (health > HURT) HUD_COLOR else HURT_COLOR
+        val color = if (health > 25) HUD_COLOR else HURT_COLOR
         val tint = color.scaled(brightness)
         val cross = sprites.icon(HUD_LIST, "cross") ?: return
         val [_, crossWidth, _] = cross
@@ -140,7 +146,7 @@ internal class StatusDisplay(
         val full = sprites.icon(HUD_LIST, "suit_full") ?: return
 
         val [_, emptyWidth, emptyHeight] = empty
-        val x = hudWidth * ARMOUR_ACROSS
+        val x = hudWidth * (1f / 5f)
         val y = row - emptyHeight / 6f
         val missing = max(100 - armor.coerceAtMost(100), 0) / 100f
         drawAdditive(batch, empty, x, y, tint)
@@ -163,7 +169,7 @@ internal class StatusDisplay(
         if (ammoType < 0 && ammo2Type < 0) return
 
         val list = "sprites/$weapon.txt"
-        val brightness = max(faded(weaponChanged, AMMO_FADE), LEAST)
+        val brightness = max(faded(weaponChanged, 200f), LEAST)
         val tint = HUD_COLOR.scaled(brightness)
 
         val ammo = if (ammoType > 0) ammoByType[ammoType] ?: 0 else null
@@ -181,7 +187,7 @@ internal class StatusDisplay(
             val magazine = clip?.takeIf { it >= 0 }
             val x =
                 if (magazine != null) {
-                    val start = hudWidth - AMMO_ROOM * digitWidth - iconWidth
+                    val start = hudWidth - 8f * digitWidth - iconWidth
                     val afterNumber =
                         drawNumber(batch, start, row, magazine, tint) + digitWidth / 2f
                     val bar = digitWidth / 10f
@@ -312,12 +318,12 @@ internal class StatusDisplay(
     private fun readingBrightness(changed: Float): Float {
         val fade = faded(changed, CHANGE_FADE)
 
-        return if (fade > 0f) LEAST + fade / CHANGE_FADE * CHANGE_BOOST else LEAST
+        return if (fade > 0f) LEAST + fade / CHANGE_FADE * 128f else LEAST
     }
 
     private fun faded(changed: Float, start: Float): Float {
         val since = max(0f, hudTime - changed)
 
-        return max(start - since * FADE_PER_SECOND, 0f)
+        return max(start - since * 20f, 0f)
     }
 }

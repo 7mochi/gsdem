@@ -8,6 +8,7 @@ internal val TEXT_COLOR = Color(255f / 255f, 180f / 255f, 30f / 255f, 1f)
 internal val HURT_COLOR = Color(250f / 255f, 0f, 0f, 1f)
 internal val KILL_ICON_COLOR = Color(255f / 255f, 80f / 255f, 0f, 1f)
 internal val TEAMKILL_ICON_COLOR = Color(10f / 255f, 240f / 255f, 10f / 255f, 1f)
+internal val SPECTATOR_COLOR = Color(100f / 255f, 100f / 255f, 100f / 255f, 1f)
 
 internal val TAG_COLORS =
     listOf(

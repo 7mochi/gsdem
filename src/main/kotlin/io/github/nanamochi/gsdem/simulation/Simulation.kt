@@ -17,6 +17,7 @@ import io.github.nanamochi.gsdem.simulation.state.Camera
 import io.github.nanamochi.gsdem.simulation.state.ClientState
 import io.github.nanamochi.gsdem.simulation.state.NetworkDecoder
 import io.github.nanamochi.gsdem.simulation.state.ScoreRow
+import io.github.nanamochi.gsdem.simulation.state.ScoreboardState
 import io.github.nanamochi.gsdem.simulation.state.Status
 import java.nio.file.Files
 import java.nio.file.Path
@@ -136,6 +137,7 @@ class Simulation(bytes: ByteArray) {
             kills = emptyList(),
             events = emptyList(),
             scoreRows = emptyList(),
+            scoreboard = ScoreboardState(),
         )
 
     private fun reset() {
@@ -344,6 +346,7 @@ class Simulation(bytes: ByteArray) {
         val kills = networkDecoder.killFeed
         val events = networkDecoder.gameEvents
         val scoreRows: List<ScoreRow> = networkDecoder.scoreRows
+        val scoreboard = networkDecoder.scoreboard
         if (
             entities !== clientState.entities ||
                 players != clientState.players ||
@@ -351,7 +354,8 @@ class Simulation(bytes: ByteArray) {
                 chat != clientState.chat ||
                 kills != clientState.kills ||
                 events != clientState.events ||
-                scoreRows != clientState.scoreRows
+                scoreRows != clientState.scoreRows ||
+                scoreboard != clientState.scoreboard
         ) {
             clientState =
                 clientState.copy(
@@ -362,6 +366,7 @@ class Simulation(bytes: ByteArray) {
                     kills = kills,
                     events = events,
                     scoreRows = scoreRows,
+                    scoreboard = scoreboard,
                 )
         }
     }

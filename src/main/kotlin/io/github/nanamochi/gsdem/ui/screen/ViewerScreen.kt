@@ -19,6 +19,8 @@ import io.github.nanamochi.gsdem.graphics.BspWorldRenderer
 import io.github.nanamochi.gsdem.simulation.Simulation
 import io.github.nanamochi.gsdem.ui.Playback
 import io.github.nanamochi.gsdem.ui.hud.Hud
+import io.github.nanamochi.gsdem.ui.hud.HudProfile
+import io.github.nanamochi.gsdem.ui.hud.scoreboard.ScoreboardStyle
 import io.github.nanamochi.gsdem.ui.i18n.Localization
 import io.github.nanamochi.gsdem.ui.input.onClick
 import io.github.nanamochi.gsdem.ui.theme.textButton
@@ -32,6 +34,7 @@ internal class ViewerScreen(
     skin: Skin,
     localization: Localization,
     hudScale: Float = 1f,
+    scoreboardStyle: ScoreboardStyle = ScoreboardStyle.Auto,
     private val onBack: () -> Unit,
 ) : ScreenAdapter() {
     private val background = Color(skin.get("viewport-color", Color::class.java))
@@ -39,7 +42,8 @@ internal class ViewerScreen(
     private val playback = Playback(simulation)
     private val content = simulation.header.openContent(install)
     private val renderer = simulation.header.openRenderer(content)
-    private val hud = Hud(content, simulation.header.isHalfLifeOrAg(), hudScale)
+    private val profile = HudProfile.from(simulation.header, scoreboardStyle)
+    private val hud = Hud(content, profile, localization, hudScale)
     private val overlayStage = Stage(ExtendViewport(960f, 720f))
     private val controls = PlaybackControls(skin, playback)
     private val input = InputMultiplexer()
@@ -195,9 +199,6 @@ internal class ViewerScreen(
         Gdx.app.postRunnable(onBack)
     }
 }
-
-private fun Header.isHalfLifeOrAg(): Boolean =
-    gameDirectory.trim().lowercase() in setOf("valve", "ag")
 
 private fun Header.openContent(install: Path): GameContent {
     val game = gameDirectory.trim()
