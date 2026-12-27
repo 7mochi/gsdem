@@ -253,7 +253,7 @@ internal open class Hl(
                 top,
                 panelWidth * (ROW_RIGHT - ROW_LEFT),
                 height,
-                Color(color.r, color.g, color.b, 196f / 255f),
+                Color(110f / 255f, 130f / 255f, 150f / 255f, 120f / 255f),
             )
         }
 
