@@ -11,12 +11,12 @@ import com.badlogic.gdx.scenes.scene2d.Touchable
 import com.badlogic.gdx.scenes.scene2d.ui.Skin
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.utils.Align
-import com.badlogic.gdx.utils.ScreenUtils
 import com.badlogic.gdx.utils.viewport.ExtendViewport
 import io.github.nanamochi.gsdem.dem.demo.types.Header
 import io.github.nanamochi.gsdem.gamedata.GameContent
 import io.github.nanamochi.gsdem.gamedata.formats.Bsp
-import io.github.nanamochi.gsdem.graphics.BspWorldRenderer
+import io.github.nanamochi.gsdem.graphics.world.World
+import io.github.nanamochi.gsdem.graphics.world.WorldRenderer
 import io.github.nanamochi.gsdem.simulation.Simulation
 import io.github.nanamochi.gsdem.ui.Playback
 import io.github.nanamochi.gsdem.ui.hud.Hud
@@ -42,7 +42,7 @@ internal class ViewerScreen(
     private val simulation = Simulation(demo)
     private val playback = Playback(simulation)
     private val content = simulation.header.openContent(install)
-    private val renderer = simulation.header.openRenderer(content)
+    private val renderer = simulation.header.openRenderer(content, background)
     private val profile = HudProfile.from(simulation.header, scoreboardStyle)
     private val hud = Hud(content, profile, localization, hudScale)
     private val overlayStage = Stage(ExtendViewport(960f, 720f))
@@ -167,12 +167,10 @@ internal class ViewerScreen(
             reportedStop = true
         }
 
-        ScreenUtils.clear(background, true)
-
         val state = simulation.state
         val [origin, angles, _, fov] = state.camera
 
-        renderer.render(origin, angles, fov)
+        renderer.render(origin, angles, fov, state.lightStyles, simulation.serverTime)
         hud.render(delta, state, simulation.serverTime)
 
         controls.update(delta)
@@ -217,14 +215,13 @@ private fun Header.openContent(install: Path): GameContent {
     return GameContent(install, game)
 }
 
-private fun Header.openRenderer(content: GameContent): BspWorldRenderer {
+private fun Header.openRenderer(
+    content: GameContent,
+    background: Color,
+): WorldRenderer {
     val map = mapName.trim()
     require(map.isNotEmpty()) { "demo header has no map name" }
     val bsp = Bsp(content.read("maps/$map.bsp"))
 
-    return BspWorldRenderer(
-        bsp = bsp,
-        textures = bsp.loadTextures(content),
-        lightmaps = bsp.loadLightmaps(),
-    )
+    return WorldRenderer(World(bsp, content), background)
 }

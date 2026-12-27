@@ -98,7 +98,48 @@ data class MipTexture(
     val palette: Palette,
 ) {
     /** Converts full-size pixels to RGBA8, with index 255 transparent for `{` textures. */
-    fun toRgba(): ByteArray = palette.toRgba(indices, if (name.startsWith("{")) 255 else -1)
+    fun toRgba(): ByteArray {
+        val rgba = palette.toRgba(indices, if (name.startsWith("{")) 255 else -1)
+        if (name.startsWith("{")) fillCutOut(rgba)
+
+        return rgba
+    }
+
+    private fun fillCutOut(pixels: ByteArray) {
+        if (width <= 0 || height <= 0 || width.toLong() * height.toLong() * 4L > pixels.size) return
+
+        val source = pixels.copyOf()
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val at = (y * width + x) * 4
+                if (source[at + 3] != 0.toByte()) continue
+
+                var red = 0
+                var green = 0
+                var blue = 0
+                var solid = 0
+                for (dy in -1..1) {
+                    for (dx in -1..1) {
+                        val nearX = (x + dx + width) % width
+                        val nearY = (y + dy + height) % height
+                        val near = (nearY * width + nearX) * 4
+                        if (source[near + 3] == 0.toByte()) continue
+
+                        red += source[near].toInt() and 0xFF
+                        green += source[near + 1].toInt() and 0xFF
+                        blue += source[near + 2].toInt() and 0xFF
+                        solid++
+                    }
+                }
+
+                if (solid == 0) continue
+
+                pixels[at] = (red / solid).toByte()
+                pixels[at + 1] = (green / solid).toByte()
+                pixels[at + 2] = (blue / solid).toByte()
+            }
+        }
+    }
 }
 
 /** An RGB palette with up to 256 colors stored as three bytes per color. */
@@ -182,7 +223,7 @@ internal fun ByteArray.readMipTextureHeader(start: Int, end: Int): MipTextureHea
 }
 
 internal fun ByteArray.readMipTexture(start: Int, end: Int): MipTexture {
-    val (name, width, height, offsets) = readMipTextureHeader(start, end)
+    val [name, width, height, offsets] = readMipTextureHeader(start, end)
     if (offsets.all { it == 0 })
         throw AssetException("invalid miptex: $name has no embedded mipmaps")
     if (offsets.any { it == 0 }) throw AssetException("invalid miptex: $name mixes mipmap storage")

@@ -114,7 +114,7 @@ internal class Scores {
             val teams = ArrayList<Pair<String, PlayerScore>>()
             for ([_, player, score] in present) {
                 val team = player.team?.takeIf { it.isNotEmpty() } ?: continue
-                val at = teams.indexOfFirst { equalsIgnoreCase(it.first, team) }
+                val at = teams.indexOfFirst { it.first.equals(team, ignoreCase = true) }
                 if (at >= 0) {
                     val [name, sum] = teams[at]
                     teams[at] =
@@ -243,13 +243,33 @@ internal class Scores {
             copy.server = server
         }
 
+    private fun short(
+        body: ByteArray,
+        at: Int,
+    ): Int? {
+        if (at < 0 || at > body.size - 2) return null
+
+        val low = body[at].toInt() and 0xFF
+        val high = body[at + 1].toInt() and 0xFF
+
+        return ((high shl 8) or low).toShort().toInt()
+    }
+
+    private fun ranked(rows: List<Pair<String, PlayerScore>>): List<ScoreRow> =
+        rows
+            .sortedWith(
+                compareByDescending<Pair<String, PlayerScore>> { it.second.frags }
+                    .thenBy { it.second.deaths }
+            )
+            .map { [name, score] -> ScoreRow(name, score.frags, score.teamNumber) }
+
     private fun sameTeam(
         entry: MutableTeam,
         teamName: String?,
     ): Boolean =
         when {
             entry.name == null && teamName == null -> true
-            entry.name != null && teamName != null -> equalsIgnoreCase(entry.name, teamName)
+            entry.name != null && teamName != null -> entry.name.equals(teamName, ignoreCase = true)
             else -> false
         }
 }
@@ -303,29 +323,6 @@ private class MutableTeam(
     var deaths: Int,
     val players: MutableList<ScoreboardPlayer>,
 )
-
-private fun short(
-    body: ByteArray,
-    at: Int,
-): Int? {
-    if (at < 0 || at > body.size - 2) return null
-    val low = body[at].toInt() and 0xFF
-    val high = body[at + 1].toInt() and 0xFF
-    return ((high shl 8) or low).toShort().toInt()
-}
-
-private fun equalsIgnoreCase(
-    a: String,
-    b: String,
-): Boolean = a.equals(b, ignoreCase = true)
-
-private fun ranked(rows: List<Pair<String, PlayerScore>>): List<ScoreRow> =
-    rows
-        .sortedWith(
-            compareByDescending<Pair<String, PlayerScore>> { it.second.frags }
-                .thenBy { it.second.deaths }
-        )
-        .map { [name, score] -> ScoreRow(name, score.frags, score.teamNumber) }
 
 internal fun parseSteamId(text: String): Long? {
     val value = text.toULongOrNull() ?: return null

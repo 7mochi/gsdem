@@ -27,8 +27,8 @@ internal const val HUD_SCREEN_HEIGHT = 480f
 /** Draws the GoldSrc HUD, chat, kill feed and scoreboards over the demo view. */
 internal class Hud(
     content: GameContent,
-    private val profile: HudProfile,
-    private val localization: Localization,
+    profile: HudProfile,
+    localization: Localization,
     private val scaleFactor: Float = 1f,
 ) : Disposable {
     private val sprites = Sprites(content)
@@ -134,29 +134,30 @@ internal class Hud(
         font.dispose()
         generator.dispose()
     }
-}
 
-private fun FreeTypeFontGenerator.createHudFont(size: Int): BitmapFont {
-    val parameter =
-        FreeTypeFontParameter().apply {
-            this.size = size
-            kerning = true
-            genMipMaps = true
-            minFilter = Texture.TextureFilter.MipMapLinearLinear
-            magFilter = Texture.TextureFilter.Linear
+    private fun FreeTypeFontGenerator.createHudFont(size: Int): BitmapFont {
+        val parameter =
+            FreeTypeFontParameter().apply {
+                this.size = size
+                kerning = true
+                genMipMaps = true
+                minFilter = Texture.TextureFilter.MipMapLinearLinear
+                magFilter = Texture.TextureFilter.Linear
+            }
+
+        return generateFont(parameter).apply {
+            data.markupEnabled = true
+            setUseIntegerPositions(false)
         }
-
-    return generateFont(parameter).apply {
-        data.markupEnabled = true
-        setUseIntegerPositions(false)
     }
-}
 
-private fun whiteTexture(): Texture {
-    val pixmap = Pixmap(1, 1, Pixmap.Format.RGBA8888)
-    pixmap.drawPixel(0, 0, 0xFFFFFFFF.toInt())
+    private fun whiteTexture(): Texture {
+        val pixmap = Pixmap(1, 1, Pixmap.Format.RGBA8888)
+        pixmap.drawPixel(0, 0, 0xFFFFFFFF.toInt())
 
-    val texture = Texture(pixmap)
-    pixmap.dispose()
-    return texture
+        val texture = Texture(pixmap)
+        pixmap.dispose()
+
+        return texture
+    }
 }

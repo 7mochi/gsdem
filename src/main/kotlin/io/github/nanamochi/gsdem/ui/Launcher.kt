@@ -2,6 +2,7 @@ package io.github.nanamochi.gsdem.ui
 
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Application
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration
+import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration.GLEmulation
 import com.badlogic.gdx.scenes.scene2d.utils.UIUtils
 import java.nio.file.Path
 import org.lwjgl.glfw.GLFW
@@ -20,8 +21,9 @@ fun launchApp(
         GsdemGame(install, demo),
         Lwjgl3ApplicationConfiguration().apply {
             setTitle("gsdem")
+            setOpenGLEmulation(GLEmulation.GL30, 3, 2)
+            setDepthBits(24)
             useVsync(true)
-            setForegroundFPS(Lwjgl3ApplicationConfiguration.getDisplayMode().refreshRate + 1)
             setWindowedMode(1280, 800)
             setInitialVisible(false)
         },

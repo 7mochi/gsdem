@@ -56,22 +56,26 @@ class Bsp(bytes: ByteArray) {
                 }
                 LumpRange(offset, length)
             }
-        val lightingRange = lump(lumps, BspLump.Lighting)
+        val lightingRange = lumps[BspLump.Lighting.index]
 
-        entities = bytes.readEntities(lump(lumps, BspLump.Entities))
+        entities = bytes.readEntities(lumps[BspLump.Entities.index])
         planes =
-            bytes.readRecords(lump(lumps, BspLump.Planes), PLANE_SIZE, "planes") { reader ->
+            bytes.readRecords(lumps[BspLump.Planes.index], PLANE_SIZE, "planes") { reader ->
                 val normal = Vector3(reader.readFloat(), reader.readFloat(), reader.readFloat())
                 val distance = reader.readFloat()
                 Plane(normal, distance, reader.readInt())
             }
-        textures = bytes.readTextures(lump(lumps, BspLump.Textures))
+        textures = bytes.readTextures(lumps[BspLump.Textures.index])
         vertices =
-            bytes.readRecords(lump(lumps, BspLump.Vertices), VERTEX_SIZE, "vertices") { reader ->
+            bytes.readRecords(lumps[BspLump.Vertices.index], VERTEX_SIZE, "vertices") { reader ->
                 Vector3(reader.readFloat(), reader.readFloat(), reader.readFloat())
             }
         textureInfo =
-            bytes.readRecords(lump(lumps, BspLump.TextureInfo), TEXINFO_SIZE, "texinfo") { reader ->
+            bytes.readRecords(
+                lumps[BspLump.TextureInfo.index],
+                TEXINFO_SIZE,
+                "texinfo",
+            ) { reader ->
                 val sAxis = Vector3(reader.readFloat(), reader.readFloat(), reader.readFloat())
                 val sShift = reader.readFloat()
                 val tAxis = Vector3(reader.readFloat(), reader.readFloat(), reader.readFloat())
@@ -79,7 +83,7 @@ class Bsp(bytes: ByteArray) {
                 TexInfo(sAxis, sShift, tAxis, tShift, reader.readInt(), reader.readInt())
             }
         faces =
-            bytes.readRecords(lump(lumps, BspLump.Faces), FACE_SIZE, "faces") { reader ->
+            bytes.readRecords(lumps[BspLump.Faces.index], FACE_SIZE, "faces") { reader ->
                 Face(
                     plane = reader.readUShort(),
                     planeSide = reader.readUShort(),
@@ -92,19 +96,19 @@ class Bsp(bytes: ByteArray) {
             }
         lighting = bytes.copyOfRange(lightingRange.offset, lightingRange.end)
         edges =
-            bytes.readRecords(lump(lumps, BspLump.Edges), EDGE_SIZE, "edges") { reader ->
+            bytes.readRecords(lumps[BspLump.Edges.index], EDGE_SIZE, "edges") { reader ->
                 Edge(reader.readUShort(), reader.readUShort())
             }
         surfaceEdges =
             bytes.readRecords(
-                lump(lumps, BspLump.SurfaceEdges),
+                lumps[BspLump.SurfaceEdges.index],
                 SURFACE_EDGE_SIZE,
                 "surfedges",
             ) { reader ->
                 reader.readInt()
             }
         models =
-            bytes.readRecords(lump(lumps, BspLump.Models), MODEL_SIZE, "models") { reader ->
+            bytes.readRecords(lumps[BspLump.Models.index], MODEL_SIZE, "models") { reader ->
                 val minimum = Vector3(reader.readFloat(), reader.readFloat(), reader.readFloat())
                 val maximum = Vector3(reader.readFloat(), reader.readFloat(), reader.readFloat())
                 val origin = Vector3(reader.readFloat(), reader.readFloat(), reader.readFloat())
@@ -159,9 +163,10 @@ class Bsp(bytes: ByteArray) {
 
     /** Loads one [Lightmap] per face, or null for faces without a lightmap. */
     fun loadLightmaps(): List<Lightmap?> = faces.map { face ->
-        val info = textureInfo.getOrNull(face.textureInfo) ?: return@map null
-        val name = textures.getOrNull(info.textureIndex)?.name?.lowercase().orEmpty()
-        val turbulent = name.startsWith("!") || (info.flags and 1) != 0
+        val [sAxis, sShift, tAxis, tShift, textureIndex, flags] =
+            textureInfo.getOrNull(face.textureInfo) ?: return@map null
+        val name = textures.getOrNull(textureIndex)?.name?.lowercase().orEmpty()
+        val turbulent = name.startsWith("!") || (flags and 1) != 0
         if (name.startsWith("sky") || turbulent || face.lightmapOffset < 0) return@map null
 
         val points = facePoints(face) ?: return@map null
@@ -172,8 +177,8 @@ class Bsp(bytes: ByteArray) {
         var hiT = Float.NEGATIVE_INFINITY
 
         for (point in points) {
-            val s = point.dot(info.sAxis) + info.sShift
-            val t = point.dot(info.tAxis) + info.tShift
+            val s = point.dot(sAxis) + sShift
+            val t = point.dot(tAxis) + tShift
             if (s < loS) loS = s
             if (s > hiS) hiS = s
             if (t < loT) loT = t
@@ -293,15 +298,16 @@ class Bsp(bytes: ByteArray) {
         val faceCount: Int,
     )
 
-    private fun facePoints(face: Face): List<Vector3>? {
+    internal fun facePoints(face: Face): List<Vector3>? {
         if (face.edgeCount < 3) return null
 
         val points = ArrayList<Vector3>(face.edgeCount)
         for (index in 0 until face.edgeCount) {
             val surfaceEdge = surfaceEdges.getOrNull(face.firstEdge + index) ?: return null
             val forward = surfaceEdge >= 0
-            val edge = edges.getOrNull(if (forward) surfaceEdge else -surfaceEdge) ?: return null
-            val vertex = vertices.getOrNull(if (forward) edge.v0 else edge.v1) ?: return null
+            val [v0, v1] =
+                edges.getOrNull(if (forward) surfaceEdge else -surfaceEdge) ?: return null
+            val vertex = vertices.getOrNull(if (forward) v0 else v1) ?: return null
             points.add(vertex)
         }
 
@@ -369,9 +375,9 @@ private fun ByteArray.readTextures(range: LumpRange): List<Bsp.Texture> {
                 .filter { it > textureStart }
                 .minOrNull()
                 ?.coerceAtMost(end.toLong()) ?: end.toLong()
-        val (name, width, height, offsets1) =
+        val [name, width, height, offsets] =
             readMipTextureHeader(textureStart.toInt(), textureEnd.toInt())
-        if (offsets1.all { it == 0 }) {
+        if (offsets.all { it == 0 }) {
             textures.add(Bsp.Texture.External(name, width, height))
         } else {
             textures.add(
@@ -404,8 +410,6 @@ private data class LumpRange(val offset: Int, val length: Int) {
     val end: Int
         get() = offset + length
 }
-
-private fun lump(lumps: Array<LumpRange>, lump: BspLump): LumpRange = lumps[lump.index]
 
 private class EntityText(private val text: String) {
     private var at = 0
