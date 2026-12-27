@@ -21,12 +21,13 @@ private const val MINI_ROWS = 4
 internal class MiniScoreboard(
     private val white: Texture,
     private val halfLifeOrAg: Boolean,
+    private val scaleFactor: Float = 1f,
 ) : Table() {
     private var font: BitmapFont? = null
     private var rows: List<ScoreRow> = emptyList()
 
     private val hudScale: Float
-        get() = stage.viewport.worldHeight / HUD_SCREEN_HEIGHT
+        get() = stage.viewport.worldHeight / HUD_SCREEN_HEIGHT * scaleFactor
 
     private val screenHeight: Float
         get() = stage.viewport.worldHeight
@@ -38,6 +39,7 @@ internal class MiniScoreboard(
     fun invalidate(font: BitmapFont) {
         this.font = font
         rows = emptyList()
+        clearChildren()
     }
 
     fun update(rows: List<ScoreRow>) {

@@ -23,17 +23,18 @@ internal const val HUD_SCREEN_HEIGHT = 480f
 internal class Hud(
     content: GameContent,
     private val halfLifeOrAg: Boolean,
+    private val scaleFactor: Float = 1f,
 ) : Disposable {
     private val sprites = Sprites(content)
     private val generator = FreeTypeFontGenerator(Gdx.files.internal("ui/DejaVuSans.ttf"))
     private var hudFontSize = 32
     private var font: BitmapFont = generator.createHudFont(hudFontSize)
     private val white = whiteTexture()
-    private val statusDisplay = StatusDisplay(sprites, white)
-    private val chat = Chat(halfLifeOrAg)
-    private val killFeed = KillFeed(sprites, halfLifeOrAg)
-    private val scoreboard = Scoreboard(white, halfLifeOrAg)
-    private val miniScoreboard = MiniScoreboard(white, halfLifeOrAg)
+    private val statusDisplay = StatusDisplay(sprites, white, scaleFactor)
+    private val chat = Chat(halfLifeOrAg, scaleFactor)
+    private val killFeed = KillFeed(sprites, halfLifeOrAg, scaleFactor)
+    private val scoreboard = Scoreboard(white, halfLifeOrAg, scaleFactor)
+    private val miniScoreboard = MiniScoreboard(white, halfLifeOrAg, scaleFactor)
     private val statusBatch =
         SpriteBatch().apply { setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE) }
     private val miniBatch = SpriteBatch().apply { setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE) }
@@ -76,7 +77,7 @@ internal class Hud(
     fun resize(width: Int, height: Int) {
         if (width <= 0 || height <= 0) return
 
-        val scale = height / HUD_SCREEN_HEIGHT
+        val scale = height / HUD_SCREEN_HEIGHT * scaleFactor
         val desiredFont = max(1, (HUD_TEXT_SIZE * scale).roundToInt())
         if (desiredFont != hudFontSize) {
             val next = generator.createHudFont(desiredFont)

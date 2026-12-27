@@ -11,12 +11,15 @@ private const val CHAT_BOTTOM_ROOM = 60f
 private const val CHAT_LINE_HEIGHT = 16f
 private const val CHAT_ROOM_LINES = 7f
 
-internal class Chat(private val halfLifeOrAg: Boolean) : Table() {
+internal class Chat(
+    private val halfLifeOrAg: Boolean,
+    private val scaleFactor: Float = 1f,
+) : Table() {
     private var font: BitmapFont? = null
     private var lastChat: List<ChatMessage>? = null
 
     private val hudScale: Float
-        get() = stage.viewport.worldHeight / HUD_SCREEN_HEIGHT
+        get() = stage.viewport.worldHeight / HUD_SCREEN_HEIGHT * scaleFactor
 
     private val hudWidth: Float
         get() = stage.viewport.worldWidth / hudScale
@@ -43,7 +46,8 @@ internal class Chat(private val halfLifeOrAg: Boolean) : Table() {
         top().left()
         padLeft(CHAT_LEFT * hudScale)
         padTop(
-            (HUD_SCREEN_HEIGHT - CHAT_BOTTOM_ROOM - CHAT_LINE_HEIGHT * CHAT_ROOM_LINES) * hudScale
+            stage.viewport.worldHeight -
+                (CHAT_BOTTOM_ROOM + CHAT_LINE_HEIGHT * CHAT_ROOM_LINES) * hudScale
         )
 
         for ([_, sender, text] in shown) {

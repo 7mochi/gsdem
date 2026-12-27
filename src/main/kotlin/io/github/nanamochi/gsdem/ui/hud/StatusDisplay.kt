@@ -25,6 +25,7 @@ private const val RESERVE_ROOM = 4f
 internal class StatusDisplay(
     private val sprites: Sprites,
     private val white: Texture,
+    private val scaleFactor: Float = 1f,
 ) : Actor() {
     private var hudTime = 0f
     private var state: Status? = null
@@ -40,7 +41,7 @@ internal class StatusDisplay(
         get() = stage.viewport.worldHeight
 
     private val hudScale: Float
-        get() = hudHeight / HUD_SCREEN_HEIGHT
+        get() = stage.viewport.worldHeight / HUD_SCREEN_HEIGHT * scaleFactor
 
     private val hudWidth: Float
         get() = stage.viewport.worldWidth / hudScale
@@ -92,7 +93,7 @@ internal class StatusDisplay(
         val [health, armor, weapons, _, _, _, weapon] = status
         val [_, digitWidth, digitHeight] = sprites.icon(HUD_LIST, "number_0") ?: return
 
-        val row = HUD_SCREEN_HEIGHT - digitHeight - digitHeight / 2f
+        val row = hudHeight / hudScale - digitHeight - digitHeight / 2f
         val hasSuit = ((weapons ushr 31) and 1L) == 1L
         if (hasSuit || health > 0) drawHealth(batch, health, digitWidth, digitHeight, row)
         if (hasSuit || armor > 0) drawArmor(batch, armor, row)

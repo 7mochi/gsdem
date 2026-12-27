@@ -16,12 +16,13 @@ private const val KILL_MARGIN = 8f
 internal class KillFeed(
     private val sprites: Sprites,
     private val halfLifeOrAg: Boolean,
+    private val scaleFactor: Float = 1f,
 ) : Table() {
     private var font: BitmapFont? = null
     private var lastKills: List<KillNotice>? = null
 
     private val hudScale: Float
-        get() = stage.viewport.worldHeight / HUD_SCREEN_HEIGHT
+        get() = stage.viewport.worldHeight / HUD_SCREEN_HEIGHT * scaleFactor
 
     init {
         setFillParent(true)

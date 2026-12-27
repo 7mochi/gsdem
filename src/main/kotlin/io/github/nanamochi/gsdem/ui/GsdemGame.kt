@@ -124,6 +124,7 @@ class GsdemGame(
                     demo = demo,
                     skin = skin,
                     localization = localization,
+                    hudScale = settings.hudScale,
                     onBack = ::showHome,
                 )
             )

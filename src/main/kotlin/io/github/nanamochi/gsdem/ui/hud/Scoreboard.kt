@@ -18,12 +18,13 @@ private const val SCOREBOARD_WIDTH = 640f
 internal class Scoreboard(
     private val white: Texture,
     private val halfLifeOrAg: Boolean,
+    private val scaleFactor: Float = 1f,
 ) : Table() {
     private var font: BitmapFont? = null
     private var scoreboardPlayers: List<PlayerInfo>? = null
 
     private val hudScale: Float
-        get() = stage.viewport.worldHeight / HUD_SCREEN_HEIGHT
+        get() = stage.viewport.worldHeight / HUD_SCREEN_HEIGHT * scaleFactor
 
     private val screenWidth: Float
         get() = stage.viewport.worldWidth

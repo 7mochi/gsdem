@@ -31,6 +31,7 @@ internal class ViewerScreen(
     demo: Path,
     skin: Skin,
     localization: Localization,
+    hudScale: Float = 1f,
     private val onBack: () -> Unit,
 ) : ScreenAdapter() {
     private val background = Color(skin.get("viewport-color", Color::class.java))
@@ -38,7 +39,7 @@ internal class ViewerScreen(
     private val playback = Playback(simulation)
     private val content = simulation.header.openContent(install)
     private val renderer = simulation.header.openRenderer(content)
-    private val hud = Hud(content, simulation.header.isHalfLifeOrAg())
+    private val hud = Hud(content, simulation.header.isHalfLifeOrAg(), hudScale)
     private val overlayStage = Stage(ExtendViewport(960f, 720f))
     private val controls = PlaybackControls(skin, playback)
     private val input = InputMultiplexer()

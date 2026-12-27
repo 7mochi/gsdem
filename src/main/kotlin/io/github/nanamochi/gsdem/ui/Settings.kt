@@ -10,18 +10,24 @@ private const val KEY_INSTALL = "installDirectory"
 private const val KEY_FOLDERS = "demoFolders"
 private const val KEY_LANGUAGE = "language"
 private const val KEY_THEME = "theme"
+private const val KEY_HUD_SCALE = "hudScale"
+
+internal const val HUD_SCALE_MIN = 0.5f
+internal const val HUD_SCALE_MAX = 1.5f
 
 class Settings(private val preferences: Preferences) {
     var installDirectory: Path? = null
     var demoFolders: List<Path> = emptyList()
     var language: Language = Language.systemDefault()
     var theme: Palette = Palette.GreenSteam
+    var hudScale: Float = 1f
 
     fun save() {
         preferences.putString(KEY_INSTALL, installDirectory?.toString().orEmpty())
         preferences.putString(KEY_FOLDERS, demoFolders.joinToString("\n") { it.toString() })
         preferences.putString(KEY_LANGUAGE, language.code)
         preferences.putString(KEY_THEME, theme.code)
+        preferences.putFloat(KEY_HUD_SCALE, hudScale)
         preferences.flush()
     }
 
@@ -49,5 +55,7 @@ class Settings(private val preferences: Preferences) {
             Language.from(preferences.getString(KEY_LANGUAGE, language.code))
                 ?: Language.systemDefault()
         theme = Palette.from(preferences.getString(KEY_THEME, theme.code)) ?: Palette.GreenSteam
+        hudScale =
+            preferences.getFloat(KEY_HUD_SCALE, hudScale).coerceIn(HUD_SCALE_MIN, HUD_SCALE_MAX)
     }
 }

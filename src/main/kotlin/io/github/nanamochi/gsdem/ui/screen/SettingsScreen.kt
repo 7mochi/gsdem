@@ -1,21 +1,23 @@
 package io.github.nanamochi.gsdem.ui.screen
 
-import com.badlogic.gdx.scenes.scene2d.ui.Label
-import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
-import com.badlogic.gdx.scenes.scene2d.ui.Table
-import com.badlogic.gdx.scenes.scene2d.ui.TextField
+import com.badlogic.gdx.scenes.scene2d.ui.*
 import io.github.nanamochi.gsdem.ui.GsdemGame
+import io.github.nanamochi.gsdem.ui.HUD_SCALE_MAX
+import io.github.nanamochi.gsdem.ui.HUD_SCALE_MIN
 import io.github.nanamochi.gsdem.ui.i18n.Language
+import io.github.nanamochi.gsdem.ui.input.onChange
 import io.github.nanamochi.gsdem.ui.theme.Palette
 import io.github.nanamochi.gsdem.ui.widget.FolderPicker
 import java.nio.file.Files
 import java.nio.file.Path
+import kotlin.math.roundToInt
 
 internal class SettingsScreen(game: GsdemGame) : BaseScreen(game) {
     private var folders = game.settings.demoFolders.toMutableList()
     private val installField: TextField
     private val folderField: TextField
     private val folderRows: Table
+    private val hudScaleLabel: Label
     private val errorLabel: Label
 
     init {
@@ -62,6 +64,18 @@ internal class SettingsScreen(game: GsdemGame) : BaseScreen(game) {
         rebuildFolders()
         content.add(Label(localization["settings.folders"], skin)).width(180f)
         content.add(folderControls).growX().fillX().row()
+
+        hudScaleLabel = Label("${(game.settings.hudScale * 100f).roundToInt()}%", skin, "hint")
+        val hudScaleSlider =
+            Slider(HUD_SCALE_MIN * 100f, HUD_SCALE_MAX * 100f, 1f, false, skin).apply {
+                value = game.settings.hudScale * 100f
+                onChange { changeHudScale(value.roundToInt()) }
+            }
+        val hudScaleControls = Table()
+        hudScaleControls.add(hudScaleSlider).growX().minWidth(220f).padRight(8f)
+        hudScaleControls.add(hudScaleLabel).width(48f).right()
+        content.add(Label(localization["settings.hudScale"], skin)).width(180f)
+        content.add(hudScaleControls).growX().fillX().row()
 
         val themeControls = Table()
         for (theme in Palette.entries) {
@@ -203,6 +217,11 @@ internal class SettingsScreen(game: GsdemGame) : BaseScreen(game) {
         game.settings.save()
         rebuildFolders()
         clearError()
+    }
+
+    private fun changeHudScale(percent: Int) {
+        hudScaleLabel.setText("$percent%")
+        game.settings.hudScale = percent / 100f
     }
 
     private fun changeTheme(theme: Palette) {
