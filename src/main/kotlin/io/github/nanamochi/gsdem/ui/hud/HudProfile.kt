@@ -14,7 +14,7 @@ internal abstract class HudProfile(val scoreboardStyle: ScoreboardStyle) {
         white: Texture,
         localization: Localization,
         scaleFactor: Float = 1f,
-    ): Scoreboard = Scoreboard.create(scoreboardStyle, white, localization, colorTags, scaleFactor)
+    ): Scoreboard = Scoreboard.create(scoreboardStyle, white, localization, scaleFactor)
 
     open fun createMiniScoreboard(
         white: Texture,

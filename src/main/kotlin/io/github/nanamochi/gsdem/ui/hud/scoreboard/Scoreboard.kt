@@ -14,7 +14,6 @@ import io.github.nanamochi.gsdem.simulation.state.ScoreboardState
 import io.github.nanamochi.gsdem.ui.hud.HUD_SCREEN_HEIGHT
 import io.github.nanamochi.gsdem.ui.hud.HUD_SCREEN_WIDTH
 import io.github.nanamochi.gsdem.ui.hud.HUD_TEXT_SIZE
-import io.github.nanamochi.gsdem.ui.hud.colorize
 import io.github.nanamochi.gsdem.ui.i18n.Localization
 import kotlin.math.max
 import kotlin.math.min
@@ -22,7 +21,6 @@ import kotlin.math.min
 internal abstract class Scoreboard(
     private val white: Texture,
     protected val localization: Localization,
-    private val colorTags: Boolean,
     private val scaleFactor: Float = 1f,
 ) : Actor() {
     private var font: BitmapFont? = null
@@ -80,42 +78,28 @@ internal abstract class Scoreboard(
                 (hudScale / (stage.viewport.worldHeight / HUD_SCREEN_HEIGHT * max(1f, scaleFactor)))
         font.data.setScale(fontScale, fontScale)
         try {
-            val runs = content.colorize(base, colorTags)
-            if (runs.isEmpty()) return 0f
-
-            val wholeWidth = runs.sumOf { GlyphLayout(font, it.text).width.toDouble() }.toFloat()
+            val wholeWidth = GlyphLayout(font, content).width
             val height = GlyphLayout(font, "Ag").height
             val top = middle - height / 2f
             val drawY = stage.viewport.worldHeight - top
-            var cursor = if (align == Align.right) x - wholeWidth.coerceAtMost(maxWidth) else x
-            var remaining = maxWidth
-            var drawn = 0f
-
-            for ((text, color) in runs) {
-                if (remaining <= 0f) break
-
-                val runWidth = GlyphLayout(font, text).width
-                val piece =
-                    if (maxWidth == Float.MAX_VALUE || runWidth <= remaining) {
-                        text
-                    } else {
-                        var end = text.length
-                        while (
-                            end > 0 && GlyphLayout(font, text.substring(0, end)).width > remaining
-                        ) end--
-                        text.substring(0, end)
-                    }
-                if (piece.isNotEmpty()) {
-                    font.color = color
-                    font.draw(batch, piece, cursor, drawY)
-                    val width = GlyphLayout(font, piece).width
-                    cursor += width
-                    drawn += width
-                    remaining -= width
+            val piece =
+                if (maxWidth == Float.MAX_VALUE || wholeWidth <= maxWidth) {
+                    content
+                } else {
+                    var end = content.length
+                    while (
+                        end > 0 && GlyphLayout(font, content.substring(0, end)).width > maxWidth
+                    ) end--
+                    content.substring(0, end)
                 }
+            val width = GlyphLayout(font, piece).width
+            val cursor = if (align == Align.right) x - width else x
+            if (piece.isNotEmpty()) {
+                font.color = base
+                font.draw(batch, piece, cursor, drawY)
             }
 
-            return drawn
+            return width
         } finally {
             font.data.setScale(1f, 1f)
         }
@@ -139,13 +123,12 @@ internal abstract class Scoreboard(
             style: ScoreboardStyle,
             white: Texture,
             localization: Localization,
-            colorTags: Boolean,
             scaleFactor: Float = 1f,
         ): Scoreboard =
             when (style) {
-                ScoreboardStyle.Ag -> Ag(white, localization, colorTags, scaleFactor)
+                ScoreboardStyle.Ag -> Ag(white, localization, scaleFactor)
                 ScoreboardStyle.Auto,
-                ScoreboardStyle.Hl -> Hl(white, localization, false, scaleFactor)
+                ScoreboardStyle.Hl -> Hl(white, localization, scaleFactor)
             }
     }
 }

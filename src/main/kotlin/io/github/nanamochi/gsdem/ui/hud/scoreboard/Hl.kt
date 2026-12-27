@@ -25,21 +25,27 @@ private const val HEADER_BORDER = 4f
 private const val TRACKER_WIDTH = 24f
 private const val NAME_WIDTH = 140f
 private const val CLASS_WIDTH = 56f
+private const val SCORE_WIDTH = 40f
+private const val DEATHS_WIDTH = 46f
+private const val LATENCY_WIDTH = 46f
 
 /** Half-Life's VGUI scoreboard */
 internal open class Hl(
     white: Texture,
     localization: Localization,
-    colorTags: Boolean,
     scaleFactor: Float = 1f,
-) : Scoreboard(white, localization, colorTags, scaleFactor) {
+) : Scoreboard(white, localization, scaleFactor) {
     protected open val borderColor: Color = Color(60f / 255f, 60f / 255f, 60f / 255f, 128f / 255f)
     protected open val nameLeft: Float = (HEADER_BORDER + TRACKER_WIDTH) / PANEL_WIDTH
     protected open val namesEnd: Float = (HEADER_BORDER + TRACKER_WIDTH + NAME_WIDTH) / PANEL_WIDTH
+    protected open val steamIdEnd: Float =
+        (HEADER_BORDER + TRACKER_WIDTH + NAME_WIDTH + CLASS_WIDTH) / PANEL_WIDTH
+    protected open val steamIdWidth: Float = CLASS_WIDTH / PANEL_WIDTH
     protected open val scoreEnd: Float =
-        (HEADER_BORDER + TRACKER_WIDTH + NAME_WIDTH + CLASS_WIDTH + 40f) / PANEL_WIDTH
-    protected open val deathsEnd: Float = scoreEnd + 46f / PANEL_WIDTH
-    protected open val latencyEnd: Float = deathsEnd + 46f / PANEL_WIDTH
+        (HEADER_BORDER + TRACKER_WIDTH + NAME_WIDTH + CLASS_WIDTH + SCORE_WIDTH) / PANEL_WIDTH
+    protected open val deathsEnd: Float = scoreEnd + DEATHS_WIDTH / PANEL_WIDTH
+    protected open val latencyEnd: Float = deathsEnd + LATENCY_WIDTH / PANEL_WIDTH
+    protected open val steamIdHeadingKey: String? = null
 
     override fun drawScoreboard(
         batch: SpriteBatch,
@@ -83,7 +89,8 @@ internal open class Hl(
             )
 
             val headings =
-                listOf(
+                listOfNotNull(
+                    steamIdHeadingKey?.let { localization[it] to steamIdEnd },
                     localization["scoreboard.score"] to scoreEnd,
                     localization["scoreboard.deaths"] to deathsEnd,
                     localization["scoreboard.latency"] to latencyEnd,
@@ -212,15 +219,39 @@ internal open class Hl(
 
         val ping = average(team.players.mapNotNull { it.ping })
         val loss = average(team.players.mapNotNull { it.loss })
-        val numbers =
-            listOf(
-                (panelX + panelWidth * scoreEnd) to team.frags.toString(),
-                (panelX + panelWidth * deathsEnd) to team.deaths.toString(),
-                (panelX + panelWidth * latencyEnd) to latencyText(ping, loss),
-            )
-        for ([end, number] in numbers) {
-            drawText(batch, font, number, color, ROW_SIZE, end, middle, align = Align.right)
-        }
+        drawText(
+            batch,
+            font,
+            team.frags.toString(),
+            color,
+            ROW_SIZE,
+            panelX + panelWidth * scoreEnd,
+            middle,
+            align = Align.right,
+            maxWidth = panelWidth * SCORE_WIDTH / PANEL_WIDTH,
+        )
+        drawText(
+            batch,
+            font,
+            team.deaths.toString(),
+            color,
+            ROW_SIZE,
+            panelX + panelWidth * deathsEnd,
+            middle,
+            align = Align.right,
+            maxWidth = panelWidth * DEATHS_WIDTH / PANEL_WIDTH,
+        )
+        drawText(
+            batch,
+            font,
+            latencyText(ping, loss),
+            color,
+            ROW_SIZE,
+            panelX + panelWidth * latencyEnd,
+            middle,
+            align = Align.right,
+            maxWidth = panelWidth * LATENCY_WIDTH / PANEL_WIDTH,
+        )
 
         val bottom = top + height
         rect(
@@ -262,7 +293,7 @@ internal open class Hl(
         drawText(
             batch,
             font,
-            player.name,
+            playerName(player.name),
             color,
             ROW_SIZE,
             nameX,
@@ -278,24 +309,49 @@ internal open class Hl(
                 id,
                 color,
                 ROW_SIZE,
-                panelX +
-                    panelWidth *
-                        ((HEADER_BORDER + TRACKER_WIDTH + NAME_WIDTH + CLASS_WIDTH) / PANEL_WIDTH),
+                panelX + panelWidth * steamIdEnd,
                 middle,
                 align = Align.right,
+                maxWidth = panelWidth * steamIdWidth,
             )
         }
 
-        val numbers =
-            listOf(
-                (panelX + panelWidth * scoreEnd) to player.frags.toString(),
-                (panelX + panelWidth * deathsEnd) to player.deaths.toString(),
-                (panelX + panelWidth * latencyEnd) to latencyText(player.ping, player.loss),
-            )
-        for ([end, number] in numbers) {
-            drawText(batch, font, number, color, ROW_SIZE, end, middle, align = Align.right)
-        }
+        drawText(
+            batch,
+            font,
+            player.frags.toString(),
+            color,
+            ROW_SIZE,
+            panelX + panelWidth * scoreEnd,
+            middle,
+            align = Align.right,
+            maxWidth = panelWidth * SCORE_WIDTH / PANEL_WIDTH,
+        )
+        drawText(
+            batch,
+            font,
+            player.deaths.toString(),
+            color,
+            ROW_SIZE,
+            panelX + panelWidth * deathsEnd,
+            middle,
+            align = Align.right,
+            maxWidth = panelWidth * DEATHS_WIDTH / PANEL_WIDTH,
+        )
+        drawText(
+            batch,
+            font,
+            latencyText(player.ping, player.loss),
+            color,
+            ROW_SIZE,
+            panelX + panelWidth * latencyEnd,
+            middle,
+            align = Align.right,
+            maxWidth = panelWidth * LATENCY_WIDTH / PANEL_WIDTH,
+        )
     }
+
+    protected open fun playerName(name: String): String = name
 
     protected open fun playerId(player: ScoreboardPlayer): String? = null
 

@@ -4,13 +4,37 @@ import com.badlogic.gdx.graphics.Texture
 import io.github.nanamochi.gsdem.simulation.state.ScoreboardPlayer
 import io.github.nanamochi.gsdem.ui.i18n.Localization
 
-/** AG's VGUI scoreboard */
+private const val PANEL_WIDTH = 432f
+private const val HEADER_BORDER = 4f
+private const val TRACKER_WIDTH = 24f
+private const val NAME_WIDTH = 136f
+private const val STEAM_ID_WIDTH = 60f
+
+/** OpenAG's VGUI scoreboard */
 internal class Ag(
     white: Texture,
     localization: Localization,
-    colorTags: Boolean,
     scaleFactor: Float = 1f,
-) : Hl(white, localization, colorTags, scaleFactor) {
+) : Hl(white, localization, scaleFactor) {
+    override val namesEnd: Float = (HEADER_BORDER + TRACKER_WIDTH + NAME_WIDTH) / PANEL_WIDTH
+    override val steamIdWidth: Float = STEAM_ID_WIDTH / PANEL_WIDTH
+    override val steamIdHeadingKey: String = "scoreboard.steamId"
+
+    override fun playerName(name: String): String {
+        val result = StringBuilder(name.length)
+        var index = 0
+        while (index < name.length) {
+            if (name[index] == '^' && index + 1 < name.length && name[index + 1] in '0'..'9') {
+                index += 2
+            } else {
+                result.append(name[index])
+                index++
+            }
+        }
+
+        return result.toString()
+    }
+
     override fun playerId(player: ScoreboardPlayer): String? =
         if (player.bot) {
             localization["scoreboard.bot"]
