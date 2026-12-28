@@ -1,6 +1,6 @@
 package io.github.nanamochi.gsdem.dem.protocol.encode
 
-import io.github.nanamochi.gsdem.dem.MalformedMessageException
+import io.github.nanamochi.gsdem.MalformedMessageException
 import io.github.nanamochi.gsdem.dem.binary.BinaryWriter
 import io.github.nanamochi.gsdem.dem.message.types.DeltaField
 import io.github.nanamochi.gsdem.dem.message.types.DeltaKind

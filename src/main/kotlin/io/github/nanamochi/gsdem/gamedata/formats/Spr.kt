@@ -1,7 +1,7 @@
 package io.github.nanamochi.gsdem.gamedata.formats
 
+import io.github.nanamochi.gsdem.AssetException
 import io.github.nanamochi.gsdem.dem.binary.BinaryReader
-import io.github.nanamochi.gsdem.gamedata.AssetException
 
 private const val HEADER_SIZE = 40
 private const val VERSION = 2

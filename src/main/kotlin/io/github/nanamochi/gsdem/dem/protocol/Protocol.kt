@@ -1,7 +1,7 @@
 package io.github.nanamochi.gsdem.dem.protocol
 
-import io.github.nanamochi.gsdem.dem.MalformedDeltaException
-import io.github.nanamochi.gsdem.dem.MalformedMessageException
+import io.github.nanamochi.gsdem.MalformedDeltaException
+import io.github.nanamochi.gsdem.MalformedMessageException
 import io.github.nanamochi.gsdem.dem.binary.BinaryReader
 import io.github.nanamochi.gsdem.dem.binary.BinaryWriter
 import io.github.nanamochi.gsdem.dem.binary.BitOrder

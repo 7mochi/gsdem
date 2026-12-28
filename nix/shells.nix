@@ -30,6 +30,7 @@
     {
       devShells.default = pkgs.mkShell {
         packages = with pkgs; [
+          ffmpeg-headless
           jdk25
           just
           nixfmt

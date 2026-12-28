@@ -1,5 +1,6 @@
 package io.github.nanamochi.gsdem.gamedata
 
+import io.github.nanamochi.gsdem.AssetException
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException

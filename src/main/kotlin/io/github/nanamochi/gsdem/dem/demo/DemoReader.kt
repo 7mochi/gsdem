@@ -1,7 +1,7 @@
 package io.github.nanamochi.gsdem.dem.demo
 
 import com.badlogic.gdx.math.Vector3
-import io.github.nanamochi.gsdem.dem.DemoFormatException
+import io.github.nanamochi.gsdem.DemoFormatException
 import io.github.nanamochi.gsdem.dem.MAX_DEMO_BUFFER
 import io.github.nanamochi.gsdem.dem.MAX_DIRECTORY_ENTRIES
 import io.github.nanamochi.gsdem.dem.MAX_NETWORK_MESSAGE

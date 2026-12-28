@@ -8,11 +8,19 @@ import com.badlogic.gdx.ScreenAdapter
 import com.badlogic.gdx.graphics.Color
 import com.badlogic.gdx.scenes.scene2d.Stage
 import com.badlogic.gdx.scenes.scene2d.Touchable
+import com.badlogic.gdx.scenes.scene2d.actions.Actions
+import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.Skin
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.utils.Align
+import com.badlogic.gdx.utils.ScreenUtils
 import com.badlogic.gdx.utils.viewport.ExtendViewport
+import io.github.nanamochi.gsdem.VideoExportCancelled
 import io.github.nanamochi.gsdem.dem.demo.types.Header
+import io.github.nanamochi.gsdem.export.DEFAULT_SIZE
+import io.github.nanamochi.gsdem.export.ExportPlan
+import io.github.nanamochi.gsdem.export.ExportRequest
+import io.github.nanamochi.gsdem.export.ExportRunner
 import io.github.nanamochi.gsdem.gamedata.GameContent
 import io.github.nanamochi.gsdem.gamedata.formats.Bsp
 import io.github.nanamochi.gsdem.graphics.world.World
@@ -25,17 +33,21 @@ import io.github.nanamochi.gsdem.ui.hud.scoreboard.ScoreboardStyle
 import io.github.nanamochi.gsdem.ui.i18n.Localization
 import io.github.nanamochi.gsdem.ui.input.onClick
 import io.github.nanamochi.gsdem.ui.theme.textButton
+import io.github.nanamochi.gsdem.ui.widget.ExportDialog
 import io.github.nanamochi.gsdem.ui.widget.PlaybackControls
 import java.nio.file.Path
 
 /** Renders the demo + HUD */
 internal class ViewerScreen(
     install: Path,
-    demo: Path,
-    skin: Skin,
-    localization: Localization,
+    private val demo: Path,
+    private val skin: Skin,
+    private val localization: Localization,
     hudScale: Float = 1f,
     scoreboardStyle: ScoreboardStyle = ScoreboardStyle.Auto,
+    exportRequest: ExportRequest? = null,
+    exportSize: Pair<Int, Int>? = null,
+    private val onExportFinished: ((Throwable?) -> Unit)? = null,
     private val onBack: () -> Unit,
 ) : ScreenAdapter() {
     private val background = Color(skin.get("viewport-color", Color::class.java))
@@ -48,7 +60,22 @@ internal class ViewerScreen(
     private val overlayStage = Stage(ExtendViewport(960f, 720f))
     private val controls = PlaybackControls(skin, playback)
     private val backOverlay: Table
+    private val exportProgressLabel: Label
+    private val exportProgressOverlay: Table
+    private val exportNoticeLabel: Label
+    private val exportNoticeOverlay: Table
     private val input = InputMultiplexer()
+    private val headlessExport = exportRequest != null
+    private var exportDialog: ExportDialog? = null
+    private var pendingExport: ExportJob? = null
+    private var activeExport: ExportRunner? = null
+    private var exportStateSaved = false
+    private var exportCancelRequested = false
+    private var exportSavedTime = 0.0
+    private var exportWasPaused = true
+    private var exportSavedWidth = 0
+    private var exportSavedHeight = 0
+    private var exportDestination: Path? = null
     private var reportedStop = false
     private var exited = false
     private var disposed = false
@@ -60,10 +87,16 @@ internal class ViewerScreen(
                 label.setAlignment(Align.center)
                 onClick { exit() }
             }
+        val exportButton =
+            skin.textButton(localization["viewer.export"], "icon", small = true).apply {
+                label.setAlignment(Align.center)
+                onClick { openExportDialog() }
+            }
         val backBar =
-            Table().apply {
-                background = skin.getDrawable("control-bar")
+            Table(skin).apply {
+                background("control-bar")
                 add(backButton)
+                add(exportButton).padLeft(8f)
             }
         backOverlay =
             Table().apply {
@@ -73,6 +106,48 @@ internal class ViewerScreen(
                 touchable = Touchable.childrenOnly
                 add(backBar)
             }
+
+        exportProgressLabel = Label("", skin, "control")
+        val progressCard =
+            Table(skin).apply {
+                background("card")
+                pad(16f)
+                add(Label(localization["export.title"], skin, "title")).padBottom(10f).row()
+                add(exportProgressLabel).padBottom(10f).row()
+                add(
+                        skin.textButton(localization["export.cancel"]).apply {
+                            onClick { exportCancelRequested = true }
+                        }
+                    )
+                    .width(180f)
+            }
+        exportProgressOverlay =
+            Table(skin).apply {
+                setFillParent(true)
+                center()
+                background("overlay")
+                touchable = Touchable.enabled
+                add(progressCard)
+                isVisible = false
+            }
+
+        exportNoticeLabel = Label("", skin, "control")
+        exportNoticeOverlay =
+            Table(skin).apply {
+                setFillParent(true)
+                top().right()
+                pad(10f)
+                touchable = Touchable.childrenOnly
+                add(
+                    Table(skin).apply {
+                        background("card")
+                        pad(10f)
+                        add(exportNoticeLabel)
+                    }
+                )
+                isVisible = false
+            }
+
         val controlsOverlay =
             Table().apply {
                 setFillParent(true)
@@ -83,12 +158,28 @@ internal class ViewerScreen(
 
         overlayStage.addActor(backOverlay)
         overlayStage.addActor(controlsOverlay)
+        overlayStage.addActor(exportNoticeOverlay)
+        overlayStage.addActor(exportProgressOverlay)
         input.addProcessor(overlayStage)
         input.addProcessor(hud.textStage)
         input.addProcessor(
             object : InputAdapter() {
-                override fun keyDown(keycode: Int): Boolean =
-                    when (keycode) {
+                override fun keyDown(keycode: Int): Boolean {
+                    if (activeExport != null) {
+                        if (keycode == Input.Keys.ESCAPE) {
+                            exportCancelRequested = true
+                        }
+                        return true
+                    }
+                    if (exportDialog != null) {
+                        if (keycode == Input.Keys.ESCAPE) {
+                            exportDialog?.dismiss()
+                            return true
+                        }
+
+                        return false
+                    }
+                    return when (keycode) {
                         Input.Keys.ESCAPE -> {
                             exit()
                             true
@@ -116,6 +207,7 @@ internal class ViewerScreen(
                         }
                         else -> false
                     }
+                }
 
                 override fun mouseMoved(
                     screenX: Int,
@@ -148,6 +240,10 @@ internal class ViewerScreen(
                 }
             }
         )
+
+        if (exportRequest != null) {
+            pendingExport = ExportJob(exportRequest, exportSize ?: DEFAULT_SIZE)
+        }
     }
 
     override fun show() {
@@ -159,6 +255,35 @@ internal class ViewerScreen(
     }
 
     override fun render(delta: Float) {
+        pendingExport?.let { job ->
+            pendingExport = null
+            startExport(job)
+        }
+
+        val exporter = activeExport
+        if (exporter != null) {
+            if (exportCancelRequested) exporter.cancel()
+            try {
+                if (exporter.step()) finishExport()
+            } catch (failure: Throwable) {
+                finishExport(failure)
+            }
+
+            if (!headlessExport) {
+                Gdx.gl.glViewport(
+                    0,
+                    0,
+                    Gdx.graphics.width.coerceAtLeast(1),
+                    Gdx.graphics.height.coerceAtLeast(1),
+                )
+                ScreenUtils.clear(background)
+                overlayStage.act(delta)
+                overlayStage.draw()
+            }
+
+            return
+        }
+
         playback.update(delta)
 
         val stopped = simulation.stopped
@@ -167,23 +292,29 @@ internal class ViewerScreen(
             reportedStop = true
         }
 
-        val state = simulation.state
-        val [origin, angles, _, fov] = state.camera
-
-        renderer.render(origin, angles, fov, state.lightStyles, simulation.serverTime)
-        hud.render(delta, state, simulation.serverTime)
+        renderScene(Gdx.graphics.width, Gdx.graphics.height, playback.time, delta)
 
         controls.update(delta)
         controls.refresh()
 
         overlayStage.act(delta)
-        backOverlay.isVisible = controls.isVisible
+        backOverlay.isVisible = controls.isVisible && exportDialog == null
         backOverlay.color.a = controls.color.a
         overlayStage.draw()
     }
 
-    override fun resize(width: Int, height: Int) {
+    override fun resize(
+        width: Int,
+        height: Int,
+    ) {
         if (width <= 0 || height <= 0) return
+
+        if (activeExport != null || exportStateSaved) {
+            exportSavedWidth = width
+            exportSavedHeight = height
+            overlayStage.viewport.update(width, height, true)
+            return
+        }
 
         renderer.resize(width, height)
         hud.resize(width, height)
@@ -196,9 +327,156 @@ internal class ViewerScreen(
 
         if (Gdx.input.inputProcessor === input) Gdx.input.inputProcessor = null
 
+        activeExport?.close()
+        activeExport = null
+        exportDialog = null
+
         overlayStage.dispose()
         hud.dispose()
         renderer.dispose()
+    }
+
+    private fun renderScene(
+        width: Int,
+        height: Int,
+        time: Double,
+        delta: Float,
+    ) {
+        val state = simulation.state
+        val camera = simulation.presentedCamera(time)
+        renderer.render(
+            width = width,
+            height = height,
+            origin = camera.origin,
+            angles = camera.angles,
+            fov = camera.fov,
+            styles = state.lightStyles,
+            time = simulation.serverTime,
+        )
+        hud.render(delta, state.copy(camera = camera), simulation.serverTime)
+    }
+
+    private fun openExportDialog() {
+        if (activeExport != null || pendingExport != null || exportDialog != null) return
+        exportDialog =
+            ExportDialog.open(
+                stage = overlayStage,
+                skin = skin,
+                localization = localization,
+                duration = simulation.duration,
+                defaultPath = ExportPlan.defaultPath(demo),
+                currentTime = { playback.time },
+                onDismiss = { exportDialog = null },
+                onStart = { request, size ->
+                    pendingExport = ExportJob(request, size)
+                },
+            )
+    }
+
+    private fun startExport(job: ExportJob) {
+        exportDestination = job.request.path
+        exportSavedTime = playback.time
+        exportWasPaused = playback.paused
+        exportSavedWidth = Gdx.graphics.width.coerceAtLeast(1)
+        exportSavedHeight = Gdx.graphics.height.coerceAtLeast(1)
+        exportStateSaved = true
+        exportCancelRequested = false
+
+        playback.pause()
+        renderer.resize(job.size.first, job.size.second)
+        hud.resize(job.size.first, job.size.second)
+
+        if (!headlessExport) Gdx.graphics.setVSync(false)
+
+        backOverlay.isVisible = false
+        controls.isVisible = false
+        exportProgressLabel.setText(localization.format("export.progress", 0, 0))
+        exportProgressOverlay.isVisible = !headlessExport
+
+        try {
+            val runner =
+                ExportRunner(
+                    simulation = simulation,
+                    request = job.request,
+                    size = job.size,
+                    renderFrame = { time, delta ->
+                        renderScene(job.size.first, job.size.second, time, delta)
+                    },
+                    onProgress = { done, total ->
+                        exportProgressLabel.setText(
+                            localization.format("export.progress", done, total)
+                        )
+                        if (headlessExport && (done % 240 == 0 || done == total)) {
+                            val percent =
+                                ((done.toDouble() / total.toDouble()) * 100.0)
+                                    .toInt()
+                                    .coerceIn(0, 100)
+                            println("export: $done/$total frames ($percent%)")
+                        }
+                    },
+                )
+            activeExport = runner
+            exportProgressLabel.setText(localization.format("export.progress", 0, runner.total))
+        } catch (failure: Throwable) {
+            finishExport(failure)
+        }
+    }
+
+    private fun finishExport(failure: Throwable? = null) {
+        val runner = activeExport
+        activeExport = null
+        runner?.close()
+        restoreExportState()
+        if (headlessExport) {
+            onExportFinished?.invoke(failure)
+        } else {
+            when (failure) {
+                null ->
+                    showExportNotice(
+                        exportDestination?.let {
+                            localization.format("export.done", it.toString())
+                        } ?: localization["export.done"]
+                    )
+                is VideoExportCancelled -> showExportNotice(localization["export.cancelled"])
+                else ->
+                    showExportNotice(
+                        localization.format(
+                            "export.failed",
+                            failure.message ?: failure.toString(),
+                        )
+                    )
+            }
+        }
+    }
+
+    private fun restoreExportState() {
+        if (!exportStateSaved) return
+
+        exportStateSaved = false
+        exportCancelRequested = false
+        exportProgressOverlay.isVisible = false
+
+        renderer.resize(exportSavedWidth, exportSavedHeight)
+        hud.resize(exportSavedWidth, exportSavedHeight)
+        playback.seek(exportSavedTime)
+
+        if (!exportWasPaused) playback.toggle()
+        if (!headlessExport) Gdx.graphics.setVSync(true)
+
+        controls.activity()
+        backOverlay.isVisible = true
+    }
+
+    private fun showExportNotice(message: String) {
+        exportNoticeLabel.setText(message)
+        exportNoticeOverlay.clearActions()
+        exportNoticeOverlay.isVisible = true
+        exportNoticeOverlay.addAction(
+            Actions.sequence(
+                Actions.delay(6f),
+                Actions.run { exportNoticeOverlay.isVisible = false },
+            )
+        )
     }
 
     private fun exit() {
@@ -207,6 +485,11 @@ internal class ViewerScreen(
         Gdx.app.postRunnable(onBack)
     }
 }
+
+private data class ExportJob(
+    val request: ExportRequest,
+    val size: Pair<Int, Int>,
+)
 
 private fun Header.openContent(install: Path): GameContent {
     val game = gameDirectory.trim()

@@ -11,6 +11,7 @@ import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator.FreeTypeFont
 import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.List as Scene2dList
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
+import com.badlogic.gdx.scenes.scene2d.ui.SelectBox
 import com.badlogic.gdx.scenes.scene2d.ui.Skin
 import com.badlogic.gdx.scenes.scene2d.ui.Slider
 import com.badlogic.gdx.scenes.scene2d.ui.TextButton
@@ -220,6 +221,28 @@ fun createSkin(palette: Palette): Skin {
         ScrollPane.ScrollPaneStyle().apply {
             this.vScroll = vScroll
             this.vScrollKnob = vScrollKnob
+        },
+    )
+
+    val selectScroll =
+        ScrollPane.ScrollPaneStyle().apply {
+            background = padded(skin, "bevel-background-down")
+            this.vScroll = vScroll
+            this.vScrollKnob = vScrollKnob
+        }
+    skin.add(
+        "default",
+        SelectBox.SelectBoxStyle().apply {
+            font = bodyFont
+            fontColor = palette.text
+            overFontColor = palette.accent
+            disabledFontColor = palette.faint
+            background = padded(skin, "bevel-surface-up")
+            backgroundOver = padded(skin, "bevel-hover-up")
+            backgroundOpen = padded(skin, "bevel-surface-down")
+            backgroundDisabled = padded(skin, "bevel-background-down")
+            scrollStyle = selectScroll
+            listStyle = skin.get("default", Scene2dList.ListStyle::class.java)
         },
     )
 

@@ -1,7 +1,7 @@
 package io.github.nanamochi.gsdem.dem.protocol.decode
 
+import io.github.nanamochi.gsdem.MalformedMessageException
 import io.github.nanamochi.gsdem.dem.MAX_PACKET_ENTITIES
-import io.github.nanamochi.gsdem.dem.MalformedMessageException
 import io.github.nanamochi.gsdem.dem.binary.BinaryReader
 import io.github.nanamochi.gsdem.dem.message.LegacySvcDeltaPacketEntities
 import io.github.nanamochi.gsdem.dem.message.LegacySvcPacketEntities

@@ -1,7 +1,7 @@
 package io.github.nanamochi.gsdem.dem.protocol.decode
 
 import com.badlogic.gdx.math.Vector3
-import io.github.nanamochi.gsdem.dem.MalformedMessageException
+import io.github.nanamochi.gsdem.MalformedMessageException
 import io.github.nanamochi.gsdem.dem.binary.BinaryReader
 import io.github.nanamochi.gsdem.dem.message.LegacySvcClientData
 import io.github.nanamochi.gsdem.dem.message.SvcClientData

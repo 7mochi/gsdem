@@ -1,6 +1,7 @@
 package io.github.nanamochi.gsdem.simulation
 
 import com.badlogic.gdx.math.Vector3
+import io.github.nanamochi.gsdem.SimulationException
 import io.github.nanamochi.gsdem.dem.demo.DemoReader
 import io.github.nanamochi.gsdem.dem.demo.types.ClientData
 import io.github.nanamochi.gsdem.dem.demo.types.Header
@@ -22,14 +23,15 @@ import io.github.nanamochi.gsdem.simulation.state.Status
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.TreeMap
+import kotlin.math.truncate
 import kotlinx.io.bytestring.ByteString
 import kotlinx.io.bytestring.decodeToString
 
 private const val DEFAULT_FOV = 90f
 private const val CHECKPOINT_INTERVAL = 10.0
-
-/** Last applied group, session number and simulation time. */
-data class Position(val group: Long, val segment: Int, val time: Double)
+private const val CAMERA_INTERPOLATION = 0.1
+private const val CAMERA_TELEPORT = 128f
+private const val CAMERA_RECENT = 64
 
 /** Sequential simulation of one demo. Moving back restarts from the first group. */
 class Simulation(bytes: ByteArray) {
@@ -49,6 +51,7 @@ class Simulation(bytes: ByteArray) {
     private var legacyViewHeight = 0f
     private var legacyPunchAngle = Vector3.Zero.cpy()
     private var clientState = initialState()
+    private val recentCameras = ArrayDeque<CameraSample>()
     private val checkpoints = TreeMap<Double, Checkpoint>()
 
     init {
@@ -74,6 +77,32 @@ class Simulation(bytes: ByteArray) {
 
     val state: ClientState
         get() = clientState
+
+    fun presentedCamera(seconds: Double): Camera {
+        if (recentCameras.isEmpty()) return clientState.camera
+
+        val render = seconds - CAMERA_INTERPOLATION
+        var later = 0
+        while (later < recentCameras.size && recentCameras[later].time <= render) {
+            later++
+        }
+        if (later >= recentCameras.size) return clientState.camera
+
+        val after = recentCameras[later]
+        if (later == 0) return after.camera
+
+        val before = recentCameras[later - 1]
+        if (after.time <= before.time || !cameraPath(before, after)) return before.camera
+
+        val fraction =
+            ((render - before.time) / (after.time - before.time)).coerceIn(0.0, 1.0).toFloat()
+
+        return before.camera.copy(
+            origin = lerp(before.camera.origin, after.camera.origin, fraction),
+            angles = lerpAngles(before.camera.angles, after.camera.angles, fraction),
+            aim = lerpAngles(before.camera.aim, after.camera.aim, fraction),
+        )
+    }
 
     /** Error that stopped the simulation, or null while it can continue. */
     val stopped: SimulationException?
@@ -152,6 +181,7 @@ class Simulation(bytes: ByteArray) {
         legacyViewHeight = 0f
         legacyPunchAngle = Vector3.Zero.cpy()
         clientState = initialState()
+        recentCameras.clear()
     }
 
     private fun peek(): FrameGroup? {
@@ -180,7 +210,7 @@ class Simulation(bytes: ByteArray) {
     private fun applyGroup(group: FrameGroup) {
         for (record in group.records) {
             try {
-                dispatch(record)
+                dispatch(record, group.time)
             } catch (cause: Exception) {
                 stoppedState = SimulationException(cause.message ?: cause.toString(), cause)
                 break
@@ -212,6 +242,8 @@ class Simulation(bytes: ByteArray) {
         legacyViewHeight = checkpoint.legacyViewHeight
         legacyPunchAngle = checkpoint.legacyPunchAngle.cpy()
         clientState = checkpoint.clientState
+        recentCameras.clear()
+        recentCameras.addAll(checkpoint.recentCameras)
         positionState = checkpoint.position
         reached = checkpoint.reach
         exhausted = checkpoint.exhausted
@@ -228,6 +260,7 @@ class Simulation(bytes: ByteArray) {
             legacyViewHeight = legacyViewHeight,
             legacyPunchAngle = legacyPunchAngle.cpy(),
             clientState = clientState,
+            recentCameras = recentCameras.toList(),
             position = positionState,
             reach = reached,
             exhausted = exhausted,
@@ -242,13 +275,17 @@ class Simulation(bytes: ByteArray) {
         val legacyViewHeight: Float,
         val legacyPunchAngle: Vector3,
         val clientState: ClientState,
+        val recentCameras: List<CameraSample>,
         val position: Position?,
         val reach: Double,
         val exhausted: Boolean,
         val stopped: SimulationException?,
     )
 
-    private fun dispatch(record: Record) {
+    private fun dispatch(
+        record: Record,
+        time: Double,
+    ) {
         when (val body = record.body) {
             is NetworkMessage -> {
                 networkDecoder.networkFrame(
@@ -261,6 +298,7 @@ class Simulation(bytes: ByteArray) {
                 val angles = body.viewAngles()
                 val aim = body.clViewAngles()
                 updateCamera(clientState.camera.copy(origin = origin, angles = angles, aim = aim))
+                recordCamera(time)
             }
             is LegacyNetwork -> {
                 networkDecoder.legacyNetworkFrame(body.message.toByteArray(), ::onMessage)
@@ -280,10 +318,12 @@ class Simulation(bytes: ByteArray) {
                         aim = body.viewAngles.cpy(),
                     )
                 )
+                recordCamera(time)
             }
             is ClientData -> {
                 if (clientState.camera.fov != body.fov) {
                     updateCamera(clientState.camera.copy(fov = body.fov))
+                    recordCamera(time)
                 }
             }
             is LegacyRefParams -> {
@@ -306,6 +346,7 @@ class Simulation(bytes: ByteArray) {
                         fov = fov,
                     )
                 )
+                recordCamera(time)
             }
             else -> Unit
         }
@@ -327,6 +368,7 @@ class Simulation(bytes: ByteArray) {
 
     private fun updateMap(value: ByteString) {
         clientState = initialState(value.decodeToString())
+        recentCameras.clear()
         legacySimOrigin = Vector3.Zero.cpy()
         legacyViewHeight = 0f
         legacyPunchAngle = Vector3.Zero.cpy()
@@ -336,6 +378,79 @@ class Simulation(bytes: ByteArray) {
         if (camera != clientState.camera) {
             clientState = clientState.copy(camera = camera)
         }
+    }
+
+    private fun recordCamera(time: Double) {
+        val last = recentCameras.lastOrNull()
+        if (last != null && last.time >= time) {
+            recentCameras.removeLast()
+        }
+
+        val previous = recentCameras.lastOrNull()
+        if (
+            previous != null &&
+                previous.viewEntity == clientState.viewEntity &&
+                previous.camera == clientState.camera
+        ) {
+            return
+        }
+
+        val camera = clientState.camera
+        recentCameras.addLast(
+            CameraSample(
+                time = time,
+                camera =
+                    camera.copy(
+                        origin = camera.origin.cpy(),
+                        angles = camera.angles.cpy(),
+                        aim = camera.aim.cpy(),
+                    ),
+                viewEntity = clientState.viewEntity,
+            )
+        )
+
+        while (recentCameras.size > CAMERA_RECENT) recentCameras.removeFirst()
+    }
+
+    private fun cameraPath(
+        before: CameraSample,
+        after: CameraSample,
+    ): Boolean {
+        if (before.viewEntity != after.viewEntity) return false
+
+        val dx = after.camera.origin.x - before.camera.origin.x
+        val dy = after.camera.origin.y - before.camera.origin.y
+        val dz = after.camera.origin.z - before.camera.origin.z
+
+        return dx * dx + dy * dy + dz * dz <= CAMERA_TELEPORT * CAMERA_TELEPORT
+    }
+
+    private fun lerp(
+        before: Vector3,
+        after: Vector3,
+        fraction: Float,
+    ): Vector3 =
+        Vector3(
+            before.x + (after.x - before.x) * fraction,
+            before.y + (after.y - before.y) * fraction,
+            before.z + (after.z - before.z) * fraction,
+        )
+
+    private fun lerpAngles(
+        before: Vector3,
+        after: Vector3,
+        fraction: Float,
+    ): Vector3 =
+        Vector3(
+            before.x + (after.x - before.x) * fraction,
+            before.y + halfTurn(after.y - before.y) * fraction,
+            before.z + (after.z - before.z) * fraction,
+        )
+
+    private fun halfTurn(angle: Float): Float {
+        var wrapped = angle - truncate(angle / 360f) * 360f
+        if (wrapped > 180f) wrapped -= 360f else if (wrapped < -180f) wrapped += 360f
+        return wrapped
     }
 
     private fun refreshState() {
@@ -371,3 +486,12 @@ class Simulation(bytes: ByteArray) {
         }
     }
 }
+
+private data class CameraSample(
+    val time: Double,
+    val camera: Camera,
+    val viewEntity: Int,
+)
+
+/** Last applied group, session number and simulation time. */
+data class Position(val group: Long, val segment: Int, val time: Double)

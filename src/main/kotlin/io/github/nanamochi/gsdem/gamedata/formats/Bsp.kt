@@ -1,8 +1,8 @@
 package io.github.nanamochi.gsdem.gamedata.formats
 
 import com.badlogic.gdx.math.Vector3
+import io.github.nanamochi.gsdem.AssetException
 import io.github.nanamochi.gsdem.dem.binary.BinaryReader
-import io.github.nanamochi.gsdem.gamedata.AssetException
 import io.github.nanamochi.gsdem.gamedata.GameContent
 import kotlin.math.ceil
 import kotlin.math.floor

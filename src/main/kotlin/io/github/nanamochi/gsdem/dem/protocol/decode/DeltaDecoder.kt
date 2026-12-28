@@ -1,7 +1,7 @@
 package io.github.nanamochi.gsdem.dem.protocol.decode
 
+import io.github.nanamochi.gsdem.MalformedDeltaException
 import io.github.nanamochi.gsdem.dem.MAX_SCHEMA_FIELDS
-import io.github.nanamochi.gsdem.dem.MalformedDeltaException
 import io.github.nanamochi.gsdem.dem.binary.BinaryReader
 import io.github.nanamochi.gsdem.dem.message.types.DeltaField
 import io.github.nanamochi.gsdem.dem.message.types.DeltaKind

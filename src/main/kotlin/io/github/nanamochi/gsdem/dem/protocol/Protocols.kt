@@ -1,6 +1,6 @@
 package io.github.nanamochi.gsdem.dem.protocol
 
-import io.github.nanamochi.gsdem.dem.UnsupportedProtocolException
+import io.github.nanamochi.gsdem.UnsupportedProtocolException
 import io.github.nanamochi.gsdem.dem.protocol.versions.P27
 import io.github.nanamochi.gsdem.dem.protocol.versions.P35
 import io.github.nanamochi.gsdem.dem.protocol.versions.P38

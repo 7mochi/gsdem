@@ -5,6 +5,7 @@ import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.Screen
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3Graphics
 import com.badlogic.gdx.scenes.scene2d.ui.Skin
+import io.github.nanamochi.gsdem.export.ExportRequest
 import io.github.nanamochi.gsdem.ui.i18n.Language
 import io.github.nanamochi.gsdem.ui.i18n.Localization
 import io.github.nanamochi.gsdem.ui.screen.HomeScreen
@@ -19,6 +20,9 @@ import java.nio.file.Path
 class GsdemGame(
     private val install: Path? = null,
     private val demo: Path? = null,
+    private val exportRequest: ExportRequest? = null,
+    private val exportSize: Pair<Int, Int>? = null,
+    private val onExportFinished: (Throwable?) -> Unit = {},
 ) : Game() {
     lateinit var settings: Settings
         private set
@@ -50,6 +54,12 @@ class GsdemGame(
         localization = Localization.load(settings.language)
         skin = createSkin(settings.theme)
 
+        val request = exportRequest
+        if (request != null) {
+            openExporter(request)
+            return
+        }
+
         // demo passed at startup opens the viewer directly if an install exists
         if (demo != null && settings.installDirectory != null) {
             openViewer(demo)
@@ -60,7 +70,8 @@ class GsdemGame(
 
     override fun render() {
         super.render()
-        if (!windowShown) {
+
+        if (!windowShown && exportRequest == null) {
             windowShown = true
             // show the window after the first rendered frame
             Gdx.app.postRunnable {
@@ -133,6 +144,49 @@ class GsdemGame(
             Gdx.app.error("gsdem", "Cannot open demo $demo", cause)
             if (screen !is HomeScreen) showHome()
         }
+    }
+
+    private fun openExporter(request: ExportRequest) {
+        val target = demo
+        if (target == null) {
+            finishExport(IllegalArgumentException("video export needs --demo"))
+            return
+        }
+
+        val install = settings.installDirectory
+        if (install == null) {
+            finishExport(
+                IllegalStateException(
+                    "video export needs a Half-Life installation (use --game or Settings)"
+                )
+            )
+            return
+        }
+
+        try {
+            switchScreen(
+                ViewerScreen(
+                    install = install,
+                    demo = target,
+                    skin = skin,
+                    localization = localization,
+                    hudScale = settings.hudScale,
+                    scoreboardStyle = settings.scoreboardStyle,
+                    exportRequest = request,
+                    exportSize = exportSize,
+                    onExportFinished = ::finishExport,
+                    onBack = ::showHome,
+                )
+            )
+        } catch (cause: Exception) {
+            Gdx.app.error("gsdem", "Cannot open demo $target", cause)
+            finishExport(cause)
+        }
+    }
+
+    private fun finishExport(failure: Throwable?) {
+        onExportFinished(failure)
+        Gdx.app.exit()
     }
 
     private fun switchScreen(next: Screen) {

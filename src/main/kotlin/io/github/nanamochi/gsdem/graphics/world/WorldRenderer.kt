@@ -109,18 +109,26 @@ internal class WorldRenderer(
     }
 
     fun render(
+        width: Int,
+        height: Int,
         origin: Vector3,
         angles: Vector3,
         fov: Float,
         styles: Map<Int, ByteArray>,
         time: Float,
     ) {
+        val viewWidth = width.coerceAtLeast(1)
+        val viewHeight = height.coerceAtLeast(1)
+        if (
+            camera.viewportWidth != viewWidth.toFloat() ||
+                camera.viewportHeight != viewHeight.toFloat()
+        ) {
+            resize(viewWidth, viewHeight)
+        }
         applyCamera(origin, angles, fov)
         val gl = Gdx.gl
-        val width = Gdx.graphics.width.coerceAtLeast(1)
-        val height = Gdx.graphics.height.coerceAtLeast(1)
 
-        gl.glViewport(0, 0, width, height)
+        gl.glViewport(0, 0, viewWidth, viewHeight)
         gl.glClearColor(background.r, background.g, background.b, background.a)
         gl.glClearDepthf(1f)
         gl.glColorMask(true, true, true, true)

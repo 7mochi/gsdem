@@ -1,7 +1,7 @@
 package io.github.nanamochi.gsdem.dem.message.types
 
-import io.github.nanamochi.gsdem.dem.MalformedDeltaException
-import io.github.nanamochi.gsdem.dem.MalformedMessageException
+import io.github.nanamochi.gsdem.MalformedDeltaException
+import io.github.nanamochi.gsdem.MalformedMessageException
 import io.github.nanamochi.gsdem.dem.protocol.decode.convertDeltaValue
 import kotlin.jvm.JvmInline
 import kotlinx.io.bytestring.ByteString

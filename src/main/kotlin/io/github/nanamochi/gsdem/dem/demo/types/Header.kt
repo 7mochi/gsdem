@@ -1,6 +1,6 @@
 package io.github.nanamochi.gsdem.dem.demo.types
 
-import io.github.nanamochi.gsdem.dem.DemoFormatException
+import io.github.nanamochi.gsdem.DemoFormatException
 import io.github.nanamochi.gsdem.dem.binary.BinaryReader
 
 val DEMO_MAGIC = byteArrayOf(0x48, 0x4C, 0x44, 0x45, 0x4D, 0x4F, 0x00, 0x00)

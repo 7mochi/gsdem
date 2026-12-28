@@ -1,6 +1,6 @@
 package io.github.nanamochi.gsdem.dem.demo.types
 
-import io.github.nanamochi.gsdem.dem.DemoFormatException
+import io.github.nanamochi.gsdem.DemoFormatException
 
 internal const val DIRECTORY_ENTRY_SIZE = 92
 internal const val DESCRIPTION_SIZE = 64
