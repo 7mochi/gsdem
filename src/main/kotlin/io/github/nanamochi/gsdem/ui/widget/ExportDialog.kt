@@ -11,6 +11,8 @@ import com.badlogic.gdx.scenes.scene2d.ui.TextField
 import com.badlogic.gdx.scenes.scene2d.ui.Value
 import io.github.nanamochi.gsdem.export.DEFAULT_FPS
 import io.github.nanamochi.gsdem.export.DEFAULT_SIZE
+import io.github.nanamochi.gsdem.export.ExportAvailability
+import io.github.nanamochi.gsdem.export.ExportBackend
 import io.github.nanamochi.gsdem.export.ExportPlan
 import io.github.nanamochi.gsdem.export.ExportRequest
 import io.github.nanamochi.gsdem.export.ffmpeg.EncodingPreset
@@ -21,6 +23,7 @@ import io.github.nanamochi.gsdem.ui.theme.textButton
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Locale
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 private val ASPECT_PRESETS =
@@ -83,6 +86,8 @@ private constructor(
     private val widthField = TextField(DEFAULT_SIZE.first.toString(), skin)
     private val heightField = TextField(DEFAULT_SIZE.second.toString(), skin)
     private val errorLabel = Label("", skin, "error").apply { isVisible = false }
+    private var backends = listOf(ExportBackend.CPU)
+    private val backendBox = SelectBox<String>(skin)
     private val sliderMax = duration.toFloat().coerceAtLeast(0.01f)
     private val aspectBox: SelectBox<String>
     private val presetBox: SelectBox<String>
@@ -95,6 +100,8 @@ private constructor(
     private var dismissed = false
 
     init {
+        ExportAvailability.prefetch()
+        backends = availableBackends()
         setFillParent(true)
         center()
         background = skin.getDrawable("overlay")
@@ -227,6 +234,11 @@ private constructor(
         inner.add(Label(localization["export.fps"], skin, "hint"))
         inner.add(fpsField).growX().fillX().row()
 
+        inner.add(Label(localization["export.encoder"], skin, "hint"))
+        backendBox.setItems(*backends.map { localization[it.labelKey] }.toTypedArray())
+        backendBox.selectedIndex = 0
+        inner.add(backendBox).growX().fillX().row()
+
         inner.add(errorLabel).colspan(2).growX().padTop(8f).row()
 
         val buttons = Table()
@@ -260,6 +272,27 @@ private constructor(
         dismissed = true
         remove()
         onDismiss()
+    }
+
+    override fun act(delta: Float) {
+        super.act(delta)
+        refreshBackends()
+    }
+
+    private fun availableBackends(): List<ExportBackend> =
+        ExportBackend.entries.filter {
+            it == ExportBackend.CPU || ExportAvailability.cached(it) == true
+        }
+
+    private fun refreshBackends() {
+        val available = availableBackends()
+        if (available == backends) return
+
+        val selected = backends.getOrNull(backendBox.selectedIndex)
+        backends = available
+        backendBox.setItems(*backends.map { localization[it.labelKey] }.toTypedArray())
+        backendBox.selectedIndex =
+            if (selected != null) backends.indexOf(selected).coerceAtLeast(0) else 0
     }
 
     private fun newRangeSlider(): Slider = Slider(0f, sliderMax, 0.01f, false, skin)
@@ -418,6 +451,19 @@ private constructor(
             return
         }
 
+        val backend = backends.getOrNull(backendBox.selectedIndex)
+        if (backend == null) {
+            fail(localization["export.error.encoder"])
+            return
+        }
+        if (
+            backend == ExportBackend.VAAPI &&
+                (fps < 1.0 || fps > Int.MAX_VALUE || fps != floor(fps))
+        ) {
+            fail(localization["export.error.vaapiFps"])
+            return
+        }
+
         val width = widthField.text.trim().toIntOrNull()
         val height = heightField.text.trim().toIntOrNull()
         if (width == null || height == null) {
@@ -435,7 +481,7 @@ private constructor(
 
         val request =
             try {
-                ExportRequest(path, from, to, fps)
+                ExportRequest(path, from, to, fps, backend)
             } catch (_: IllegalArgumentException) {
                 fail(localization["export.error.range"])
                 return

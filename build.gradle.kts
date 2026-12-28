@@ -30,6 +30,20 @@ sourceSets {
     main { resources.srcDir("assets") }
 }
 
+val javacppPlatform =
+    run {
+        val os = System.getProperty("os.name").lowercase()
+        val arch = System.getProperty("os.arch").lowercase()
+        when {
+            os.contains("linux") && arch in setOf("amd64", "x86_64") -> "linux-x86_64"
+            os.contains("linux") && arch in setOf("aarch64", "arm64") -> "linux-arm64"
+            os.contains("mac") && arch in setOf("aarch64", "arm64") -> "macosx-arm64"
+            os.contains("mac") && arch in setOf("amd64", "x86_64") -> "macosx-x86_64"
+            os.contains("windows") && arch in setOf("amd64", "x86_64") -> "windows-x86_64"
+            else -> error("unsupported JavaCPP platform: $os/$arch")
+        }
+    }
+
 dependencies {
     implementation(libs.gdx)
     implementation(libs.gdx.backend.lwjgl3)
@@ -38,7 +52,16 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.clikt)
+    implementation(libs.javacpp)
+    implementation(libs.ffmpeg)
+    implementation(libs.lwjgl.egl)
 
+    runtimeOnly(
+        "org.bytedeco:ffmpeg:${libs.versions.ffmpeg.get()}:$javacppPlatform"
+    )
+    runtimeOnly(
+        "org.bytedeco:javacpp:${libs.versions.javacpp.get()}:$javacppPlatform"
+    )
     runtimeOnly(
         "com.badlogicgames.gdx:gdx-freetype-platform:${libs.versions.gdx.get()}:natives-desktop"
     )

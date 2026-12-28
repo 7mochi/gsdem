@@ -2,47 +2,26 @@ package io.github.nanamochi.gsdem.export
 
 import com.badlogic.gdx.Gdx
 import java.nio.ByteBuffer
-import java.util.ArrayDeque
-import java.util.concurrent.ConcurrentLinkedQueue
 import org.lwjgl.BufferUtils
 import org.lwjgl.opengl.GL11
 import org.lwjgl.opengl.GL12
 import org.lwjgl.opengl.GL13
 import org.lwjgl.opengl.GL15
 import org.lwjgl.opengl.GL20
-import org.lwjgl.opengl.GL21
 import org.lwjgl.opengl.GL30
-import org.lwjgl.opengl.GL32
 
-/** Render target that converts frames to NV12 and reads them back through PBOs. */
-internal class Nv12ExportTarget(
+internal class Nv12Converter(
     val width: Int,
     val height: Int,
-    buffers: Int = 10,
 ) : AutoCloseable {
-    class MappedFrame(val view: ByteBuffer, val slot: Slot)
-
-    class Slot(val pbo: Int) {
-        var fence: Long = 0L
-        var mapped: ByteBuffer? = null
-    }
-
-    val frameBytes: Int = width * height * 3 / 2
     val framebuffer: Int
-
-    private val slots = ArrayList<Slot>(buffers)
-    private val free = ArrayDeque<Slot>(buffers)
-    private val inFlight = ArrayDeque<Slot>(buffers)
-    private val released = ConcurrentLinkedQueue<Slot>()
+    val fullFbo: Int
+    val uvFbo: Int
 
     private val screenTexture: Int
     private val depthBuffer: Int
-    private val fullFbo: Int
-    private val yTexture: Int
     private val uTexture: Int
     private val vTexture: Int
-    private val uvFbo: Int
-    private val uvTexture: Int
     private val convertProgram: Int
     private val downsampleProgram: Int
     private val vao: Int
@@ -57,13 +36,15 @@ internal class Nv12ExportTarget(
         depthBuffer = createDepthRenderbuffer(width, height)
         framebuffer = createFramebuffer(listOf(screenTexture), depthBuffer)
 
-        yTexture = createTexture(width, height, GL30.GL_R8, GL30.GL_RED, GL11.GL_NEAREST)
-        uTexture = createTexture(width, height, GL30.GL_R8, GL30.GL_RED, GL11.GL_LINEAR)
-        vTexture = createTexture(width, height, GL30.GL_R8, GL30.GL_RED, GL11.GL_LINEAR)
-        fullFbo = createFramebuffer(listOf(yTexture, uTexture, vTexture))
+        uTexture = createTexture(width, height, GL30.GL_R8, GL30.GL_RED, GL11.GL_NEAREST)
+        vTexture = createTexture(width, height, GL30.GL_R8, GL30.GL_RED, GL11.GL_NEAREST)
+        fullFbo = createFramebuffer(emptyList())
+        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fullFbo)
+        attachTexture(fullFbo, 1, uTexture)
+        attachTexture(fullFbo, 2, vTexture)
+        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0)
 
-        uvTexture = createTexture(width / 2, height / 2, GL30.GL_RG8, GL30.GL_RG, GL11.GL_LINEAR)
-        uvFbo = createFramebuffer(listOf(uvTexture))
+        uvFbo = createFramebuffer(emptyList())
 
         convertProgram = linkProgram("shaders/yuv.frag")
         downsampleProgram = linkProgram("shaders/yuv-downsample.frag")
@@ -120,129 +101,13 @@ internal class Nv12ExportTarget(
         GL20.glVertexAttribPointer(1, 2, GL11.GL_FLOAT, false, 20, 12L)
         GL30.glBindVertexArray(0)
         GL15.glBindBuffer(GL15.GL_ARRAY_BUFFER, 0)
-
-        repeat(buffers) {
-            val pbo = GL15.glGenBuffers()
-            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, pbo)
-            GL15.glBufferData(GL21.GL_PIXEL_PACK_BUFFER, frameBytes.toLong(), GL15.GL_STREAM_READ)
-            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, 0)
-            val slot = Slot(pbo)
-            slots.add(slot)
-            free.add(slot)
-        }
     }
 
-    /** Convert the finished color target to NV12 and start an asynchronous readback. */
-    fun encode(sink: (MappedFrame) -> Unit) {
-        check(!closed) { "YUV target is closed" }
-        drainReleased()
-        drainSignaled(sink)
-        while (free.isEmpty()) {
-            drainReleased()
-            if (free.isNotEmpty()) break
-            if (inFlight.isNotEmpty()) {
-                val slot = inFlight.removeFirst()
-                waitFence(slot)
-                map(slot, sink)
-            } else {
-                Thread.sleep(1)
-                drainReleased()
-            }
-        }
-        val slot = free.removeFirst()
-        renderYuv()
-        readInto(slot)
-        inFlight.addLast(slot)
-    }
-
-    /** Wait for and map every remaining in-flight frame, handing it to [sink]. */
-    fun finish(sink: (MappedFrame) -> Unit) {
-        check(!closed) { "YUV target is closed" }
-        while (inFlight.isNotEmpty()) {
-            val slot = inFlight.removeFirst()
-            waitFence(slot)
-            map(slot, sink)
-        }
-    }
-
-    /** Called by the writer thread after it has written a mapped frame's bytes. */
-    fun release(slot: Slot) {
-        released.add(slot)
-    }
-
-    private fun drainReleased() {
-        while (true) {
-            val slot = released.poll() ?: return
-            unmap(slot)
-            free.add(slot)
-        }
-    }
-
-    private fun drainSignaled(sink: (MappedFrame) -> Unit) {
-        while (inFlight.isNotEmpty()) {
-            val slot = inFlight.peekFirst()
-            if (!fenceSignaled(slot, wait = false)) return
-            inFlight.removeFirst()
-            map(slot, sink)
-        }
-    }
-
-    private fun fenceSignaled(
-        slot: Slot,
-        wait: Boolean,
-    ): Boolean {
-        if (!wait) {
-            val result = GL32.glClientWaitSync(slot.fence, 0, 0L)
-            return result == GL32.GL_ALREADY_SIGNALED || result == GL32.GL_CONDITION_SATISFIED
-        }
-        while (true) {
-            val result =
-                GL32.glClientWaitSync(slot.fence, GL32.GL_SYNC_FLUSH_COMMANDS_BIT, 10_000_000L)
-            when (result) {
-                GL32.GL_ALREADY_SIGNALED,
-                GL32.GL_CONDITION_SATISFIED -> return true
-                GL32.GL_WAIT_FAILED ->
-                    throw IllegalStateException("OpenGL fence wait failed while exporting video")
-                else -> {}
-            }
-        }
-    }
-
-    private fun waitFence(slot: Slot) {
-        fenceSignaled(slot, wait = true)
-        GL32.glDeleteSync(slot.fence)
-        slot.fence = 0L
-    }
-
-    private fun map(
-        slot: Slot,
-        sink: (MappedFrame) -> Unit,
+    fun convert(
+        yTarget: Int,
+        uvTarget: Int,
     ) {
-        GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, slot.pbo)
-        val mapped =
-            GL30.glMapBufferRange(
-                GL21.GL_PIXEL_PACK_BUFFER,
-                0,
-                frameBytes.toLong(),
-                GL30.GL_MAP_READ_BIT,
-            ) ?: throw IllegalStateException("OpenGL could not map a video frame buffer")
-        GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, 0)
-        val view = mapped.duplicate()
-        view.position(0)
-        view.limit(frameBytes)
-        slot.mapped = mapped
-        sink(MappedFrame(view, slot))
-    }
-
-    private fun unmap(slot: Slot) {
-        if (slot.mapped == null) return
-        GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, slot.pbo)
-        GL15.glUnmapBuffer(GL21.GL_PIXEL_PACK_BUFFER)
-        GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, 0)
-        slot.mapped = null
-    }
-
-    private fun renderYuv() {
+        check(!closed) { "NV12 converter is closed" }
         val previousFbo = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING)
         val previousProgram = GL11.glGetInteger(GL20.GL_CURRENT_PROGRAM)
         val previousVao = GL11.glGetInteger(GL30.GL_VERTEX_ARRAY_BINDING)
@@ -260,6 +125,7 @@ internal class Nv12ExportTarget(
             GL11.glDisable(GL11.GL_SCISSOR_TEST)
             GL30.glBindVertexArray(vao)
 
+            attachTexture(fullFbo, 0, yTarget)
             GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fullFbo)
             drawBuffers(
                 intArrayOf(
@@ -274,6 +140,7 @@ internal class Nv12ExportTarget(
             GL11.glBindTexture(GL11.GL_TEXTURE_2D, screenTexture)
             GL11.glDrawArrays(GL11.GL_TRIANGLES, 0, 6)
 
+            attachTexture(uvFbo, 0, uvTarget)
             GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, uvFbo)
             drawBuffers(intArrayOf(GL30.GL_COLOR_ATTACHMENT0))
             GL11.glViewport(0, 0, width / 2, height / 2)
@@ -308,61 +175,36 @@ internal class Nv12ExportTarget(
         }
     }
 
-    private fun readInto(slot: Slot) {
-        val previousFbo = GL11.glGetInteger(GL30.GL_FRAMEBUFFER_BINDING)
-        val previousPack = GL11.glGetInteger(GL11.GL_PACK_ALIGNMENT)
-        try {
-            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, slot.pbo)
-            GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 1)
-            GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fullFbo)
-            GL11.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0)
-            GL11.glReadPixels(0, 0, width, height, GL30.GL_RED, GL11.GL_UNSIGNED_BYTE, 0L)
-            GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, uvFbo)
-            GL11.glReadBuffer(GL30.GL_COLOR_ATTACHMENT0)
-            GL11.glReadPixels(
-                0,
-                0,
-                width / 2,
-                height / 2,
-                GL30.GL_RG,
-                GL11.GL_UNSIGNED_BYTE,
-                (width * height).toLong(),
-            )
-            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, 0)
-        } finally {
-            GL15.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, 0)
-            GL11.glPixelStorei(GL11.GL_PACK_ALIGNMENT, previousPack)
-            GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, previousFbo)
-        }
-        slot.fence = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
-        GL11.glFlush()
-    }
-
     override fun close() {
         if (closed) return
         closed = true
-        try {
-            drainReleased()
-            for (slot in slots) {
-                if (slot.mapped != null) unmap(slot)
-                if (slot.fence != 0L) {
-                    GL32.glDeleteSync(slot.fence)
-                    slot.fence = 0L
-                }
-                GL15.glDeleteBuffers(slot.pbo)
-            }
-            GL30.glDeleteVertexArrays(vao)
-            GL15.glDeleteBuffers(vbo)
-            GL20.glDeleteProgram(convertProgram)
-            GL20.glDeleteProgram(downsampleProgram)
-            GL30.glDeleteFramebuffers(fullFbo)
-            GL30.glDeleteFramebuffers(uvFbo)
-            GL30.glDeleteFramebuffers(framebuffer)
-            GL30.glDeleteRenderbuffers(depthBuffer)
-            for (texture in listOf(screenTexture, yTexture, uTexture, vTexture, uvTexture)) {
-                GL11.glDeleteTextures(texture)
-            }
-        } catch (_: Throwable) {}
+
+        GL30.glDeleteVertexArrays(vao)
+        GL15.glDeleteBuffers(vbo)
+        GL20.glDeleteProgram(convertProgram)
+        GL20.glDeleteProgram(downsampleProgram)
+        GL30.glDeleteFramebuffers(fullFbo)
+        GL30.glDeleteFramebuffers(uvFbo)
+        GL30.glDeleteFramebuffers(framebuffer)
+        GL30.glDeleteRenderbuffers(depthBuffer)
+        for (texture in listOf(screenTexture, uTexture, vTexture)) {
+            GL11.glDeleteTextures(texture)
+        }
+    }
+
+    private fun attachTexture(
+        fbo: Int,
+        attachmentIndex: Int,
+        texture: Int,
+    ) {
+        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo)
+        GL30.glFramebufferTexture2D(
+            GL30.GL_FRAMEBUFFER,
+            GL30.GL_COLOR_ATTACHMENT0 + attachmentIndex,
+            GL11.GL_TEXTURE_2D,
+            texture,
+            0,
+        )
     }
 
     private fun createTexture(
@@ -390,6 +232,7 @@ internal class Nv12ExportTarget(
             null as ByteBuffer?,
         )
         GL11.glBindTexture(GL11.GL_TEXTURE_2D, 0)
+
         return texture
     }
 
@@ -406,6 +249,7 @@ internal class Nv12ExportTarget(
             height,
         )
         GL30.glBindRenderbuffer(GL30.GL_RENDERBUFFER, 0)
+
         return renderbuffer
     }
 
@@ -415,15 +259,8 @@ internal class Nv12ExportTarget(
     ): Int {
         val fbo = GL30.glGenFramebuffers()
         GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, fbo)
-        attachments.forEachIndexed { index, texture ->
-            GL30.glFramebufferTexture2D(
-                GL30.GL_FRAMEBUFFER,
-                GL30.GL_COLOR_ATTACHMENT0 + index,
-                GL11.GL_TEXTURE_2D,
-                texture,
-                0,
-            )
-        }
+        attachments.forEachIndexed { index, texture -> attachTexture(fbo, index, texture) }
+
         if (depth != null) {
             GL30.glFramebufferRenderbuffer(
                 GL30.GL_FRAMEBUFFER,
@@ -432,12 +269,15 @@ internal class Nv12ExportTarget(
                 depth,
             )
         }
-        drawBuffers(IntArray(attachments.size) { index -> GL30.GL_COLOR_ATTACHMENT0 + index })
-        val status = GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER)
-        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0)
-        check(status == GL30.GL_FRAMEBUFFER_COMPLETE) {
-            "export framebuffer is incomplete: 0x${Integer.toHexString(status)}"
+        if (attachments.isNotEmpty()) {
+            drawBuffers(IntArray(attachments.size) { index -> GL30.GL_COLOR_ATTACHMENT0 + index })
+            val status = GL30.glCheckFramebufferStatus(GL30.GL_FRAMEBUFFER)
+            check(status == GL30.GL_FRAMEBUFFER_COMPLETE) {
+                "export framebuffer is incomplete: 0x${Integer.toHexString(status)}"
+            }
         }
+        GL30.glBindFramebuffer(GL30.GL_FRAMEBUFFER, 0)
+
         return fbo
     }
 
@@ -455,10 +295,7 @@ internal class Nv12ExportTarget(
                 Gdx.files.internal("shaders/yuv.vert").readString(),
             )
         val fragment =
-            compileShader(
-                GL20.GL_FRAGMENT_SHADER,
-                Gdx.files.internal(fragmentPath).readString(),
-            )
+            compileShader(GL20.GL_FRAGMENT_SHADER, Gdx.files.internal(fragmentPath).readString())
         val program = GL20.glCreateProgram()
         try {
             GL20.glAttachShader(program, vertex)
@@ -473,6 +310,7 @@ internal class Nv12ExportTarget(
             GL20.glDeleteShader(vertex)
             GL20.glDeleteShader(fragment)
         }
+
         return program
     }
 
@@ -488,6 +326,7 @@ internal class Nv12ExportTarget(
             GL20.glDeleteShader(shader)
             throw IllegalStateException("export shader compile failed: $log")
         }
+
         return shader
     }
 }

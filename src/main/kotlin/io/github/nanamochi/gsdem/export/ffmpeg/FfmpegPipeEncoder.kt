@@ -1,9 +1,7 @@
 package io.github.nanamochi.gsdem.export.ffmpeg
 
 import io.github.nanamochi.gsdem.NoFFmpegException
-import java.io.ByteArrayOutputStream
 import java.io.IOException
-import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.channels.Channels
@@ -14,9 +12,10 @@ import kotlin.math.floor
 
 private const val EXIT_TIMEOUT_SECONDS = 30L
 
-internal class FFmpegWriter(
+internal class FfmpegPipeEncoder(
     output: Path,
     preset: EncodingPreset,
+    private val videoEncoder: FfmpegVideoEncoder,
     private val width: Int,
     private val height: Int,
     fps: Double,
@@ -25,9 +24,6 @@ internal class FFmpegWriter(
     private val process: Process
     private val outputStream: OutputStream
     private val channel: WritableByteChannel
-    private val log = SynchronizedLog()
-    private val stdoutPipe: Thread
-    private val stderrPipe: Thread
     @Volatile private var aborted = false
     private var inputClosed = false
 
@@ -51,19 +47,21 @@ internal class FFmpegWriter(
                     "-",
                 )
             )
-            addAll(preset.videoArgs)
+            addAll(videoEncoder.videoArgs)
+            addAll(preset.containerArgs)
             add(output.toString())
         }
 
         process =
             try {
-                ProcessBuilder(command).directory(output.parent.toFile()).start()
+                ProcessBuilder(command)
+                    .directory(output.parent.toFile())
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.INHERIT)
+                    .start()
             } catch (failure: IOException) {
                 throw NoFFmpegException(failure)
             }
-
-        stdoutPipe = startPipe("ffmpeg stdout", process.inputStream)
-        stderrPipe = startPipe("ffmpeg stderr", process.errorStream)
 
         outputStream = process.outputStream
         channel = Channels.newChannel(outputStream)
@@ -117,21 +115,7 @@ internal class FFmpegWriter(
         }
         process.destroy()
 
-        throw IllegalStateException("ffmpeg did not exit: ${log.text().trim()}")
-    }
-
-    fun reason(exitCode: Int): String {
-        awaitLog(1_000)
-        return log.text().trim().ifEmpty { "exit $exitCode" }
-    }
-
-    fun awaitLog(millis: Long) {
-        try {
-            stdoutPipe.join(millis)
-        } catch (_: InterruptedException) {}
-        try {
-            stderrPipe.join(millis)
-        } catch (_: InterruptedException) {}
+        throw IllegalStateException("ffmpeg did not exit")
     }
 
     fun abort() {
@@ -145,40 +129,8 @@ internal class FFmpegWriter(
         try {
             waitFor()
         } catch (_: Throwable) {}
+
         process.destroy()
-        awaitLog(1_000)
-    }
-
-    private fun startPipe(
-        name: String,
-        input: InputStream,
-    ): Thread =
-        Thread(
-                {
-                    try {
-                        input.copyTo(log)
-                    } catch (_: IOException) {}
-                },
-                name,
-            )
-            .apply { start() }
-
-    private class SynchronizedLog : OutputStream() {
-        private val bytes = ByteArrayOutputStream(4096)
-
-        override fun write(b: Int) {
-            synchronized(this) { bytes.write(b) }
-        }
-
-        override fun write(
-            b: ByteArray,
-            off: Int,
-            len: Int,
-        ) {
-            synchronized(this) { bytes.write(b, off, len) }
-        }
-
-        fun text(): String = synchronized(this) { bytes.toString(Charsets.UTF_8) }
     }
 }
 

@@ -64,6 +64,7 @@ data class ExportRequest(
     val from: Double? = null,
     val to: Double? = null,
     val fps: Double = DEFAULT_FPS,
+    val backend: ExportBackend? = null,
 ) {
     init {
         require(fps.isFinite() && fps > 0.0) { "fps must be positive" }

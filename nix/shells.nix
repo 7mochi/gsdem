@@ -13,6 +13,7 @@
         ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [
           alsa-lib
           libGL
+          libdrm
           libpulseaudio
           libx11
           libxcursor
@@ -22,7 +23,9 @@
           libxkbcommon
           libxrandr
           libxxf86vm
+          libva
           mesa
+          systemdMinimal
           stdenv.cc.cc.lib
           wayland
         ];

@@ -5,6 +5,7 @@ import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration
 import com.badlogic.gdx.backends.lwjgl3.Lwjgl3ApplicationConfiguration.GLEmulation
 import com.badlogic.gdx.scenes.scene2d.utils.UIUtils
 import io.github.nanamochi.gsdem.export.DEFAULT_SIZE
+import io.github.nanamochi.gsdem.export.ExportAvailability
 import io.github.nanamochi.gsdem.export.ExportRequest
 import java.nio.file.Path
 import org.lwjgl.glfw.GLFW
@@ -16,12 +17,22 @@ fun launchApp(
     export: ExportRequest? = null,
     exportSize: Pair<Int, Int>? = null,
 ): Throwable? {
-    // Prefer X11 when on Linux and there is a display.
-    if (UIUtils.isLinux && !System.getenv("DISPLAY").isNullOrEmpty()) {
+    // Prefer Wayland/EGL when available; fall back to X11 otherwise.
+    if (
+        UIUtils.isLinux &&
+            System.getenv("WAYLAND_DISPLAY").isNullOrEmpty() &&
+            !System.getenv("DISPLAY").isNullOrEmpty()
+    ) {
         GLFW.glfwInitHint(GLFW.GLFW_PLATFORM, GLFW.GLFW_PLATFORM_X11)
     }
 
     val headless = export != null
+    if (headless) {
+        ExportAvailability.awaitAll()
+    } else {
+        ExportAvailability.prefetch()
+    }
+
     val windowSize =
         when {
             exportSize != null -> exportSize
