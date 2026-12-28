@@ -10,7 +10,9 @@ import com.badlogic.gdx.scenes.scene2d.Stage
 import com.badlogic.gdx.scenes.scene2d.Touchable
 import com.badlogic.gdx.scenes.scene2d.actions.Actions
 import com.badlogic.gdx.scenes.scene2d.ui.Label
+import com.badlogic.gdx.scenes.scene2d.ui.ProgressBar
 import com.badlogic.gdx.scenes.scene2d.ui.Skin
+import com.badlogic.gdx.scenes.scene2d.ui.Stack
 import com.badlogic.gdx.scenes.scene2d.ui.Table
 import com.badlogic.gdx.utils.Align
 import com.badlogic.gdx.utils.ScreenUtils
@@ -36,6 +38,9 @@ import io.github.nanamochi.gsdem.ui.theme.textButton
 import io.github.nanamochi.gsdem.ui.widget.ExportDialog
 import io.github.nanamochi.gsdem.ui.widget.PlaybackControls
 import java.nio.file.Path
+import java.util.Locale
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 /** Renders the demo + HUD */
 internal class ViewerScreen(
@@ -60,7 +65,9 @@ internal class ViewerScreen(
     private val overlayStage = Stage(ExtendViewport(960f, 720f))
     private val controls = PlaybackControls(skin, playback)
     private val backOverlay: Table
+    private val exportProgressBar: ProgressBar
     private val exportProgressLabel: Label
+    private val exportEtaLabel: Label
     private val exportProgressOverlay: Table
     private val exportNoticeLabel: Label
     private val exportNoticeOverlay: Table
@@ -75,6 +82,7 @@ internal class ViewerScreen(
     private var exportWasPaused = true
     private var exportSavedWidth = 0
     private var exportSavedHeight = 0
+    private var exportStartTimeNanos = 0L
     private var exportDestination: Path? = null
     private var reportedStop = false
     private var exited = false
@@ -107,13 +115,26 @@ internal class ViewerScreen(
                 add(backBar)
             }
 
-        exportProgressLabel = Label("", skin, "control")
+        exportProgressBar = ProgressBar(0f, 100f, 1f, false, skin)
+        exportProgressLabel = Label("", skin, "progress")
+        exportEtaLabel = Label("", skin, "hint")
+        val progressLabelTable =
+            Table().apply {
+                add(exportProgressLabel).expand().center()
+            }
+        val progressStack = Stack(exportProgressBar, progressLabelTable)
+        val progressHeight =
+            skin
+                .get("default-horizontal", ProgressBar.ProgressBarStyle::class.java)
+                .knobBefore
+                .minHeight
         val progressCard =
             Table(skin).apply {
                 background("card")
                 pad(16f)
                 add(Label(localization["export.title"], skin, "title")).padBottom(10f).row()
-                add(exportProgressLabel).padBottom(10f).row()
+                add(progressStack).width(220f).height(progressHeight).padBottom(4f).row()
+                add(exportEtaLabel).padBottom(10f).row()
                 add(
                         skin.textButton(localization["export.cancel"]).apply {
                             onClick { exportCancelRequested = true }
@@ -390,7 +411,10 @@ internal class ViewerScreen(
 
         backOverlay.isVisible = false
         controls.isVisible = false
-        exportProgressLabel.setText(localization.format("export.progress", 0, 0))
+        exportStartTimeNanos = 0L
+        exportProgressBar.value = 0f
+        exportProgressLabel.setText(localization.format("export.progress", 0))
+        exportEtaLabel.setText(localization.format("export.eta", formatEta(null)))
         exportProgressOverlay.isVisible = !headlessExport
 
         try {
@@ -402,23 +426,61 @@ internal class ViewerScreen(
                     renderFrame = { time, delta ->
                         renderScene(job.size.first, job.size.second, time, delta)
                     },
-                    onProgress = { done, total ->
-                        exportProgressLabel.setText(
-                            localization.format("export.progress", done, total)
-                        )
-                        if (headlessExport && (done % 240 == 0 || done == total)) {
-                            val percent =
-                                ((done.toDouble() / total.toDouble()) * 100.0)
-                                    .toInt()
-                                    .coerceIn(0, 100)
-                            println("export: $done/$total frames ($percent%)")
-                        }
-                    },
+                    onProgress = { done, total -> updateExportProgress(done, total) },
                 )
+            exportStartTimeNanos = System.nanoTime()
             activeExport = runner
-            exportProgressLabel.setText(localization.format("export.progress", 0, runner.total))
+            updateExportProgress(0, runner.total)
         } catch (failure: Throwable) {
             finishExport(failure)
+        }
+    }
+
+    private fun updateExportProgress(
+        done: Int,
+        total: Int,
+    ) {
+        val percent =
+            if (total <= 0) {
+                0
+            } else {
+                ((done.toDouble() / total.toDouble()) * 100.0).roundToInt().coerceIn(0, 100)
+            }
+        exportProgressBar.value = percent.toFloat()
+        exportProgressLabel.setText(localization.format("export.progress", percent))
+        exportEtaLabel.setText(
+            localization.format("export.eta", formatEta(exportEtaSeconds(done, total)))
+        )
+        if (headlessExport && done > 0 && (done % 240 == 0 || done == total)) {
+            println("export: $done/$total frames ($percent%)")
+        }
+    }
+
+    private fun exportEtaSeconds(
+        done: Int,
+        total: Int,
+    ): Double? {
+        if (done <= 0 || total <= 0 || exportStartTimeNanos == 0L) return null
+        if (done >= total) return 0.0
+
+        val elapsedSeconds = (System.nanoTime() - exportStartTimeNanos) / 1_000_000_000.0
+        if (elapsedSeconds <= 0.0) return null
+
+        return elapsedSeconds / done * (total - done)
+    }
+
+    private fun formatEta(seconds: Double?): String {
+        if (seconds == null) return "--:--"
+
+        val totalSeconds = seconds.coerceAtLeast(0.0).roundToLong()
+        val hours = totalSeconds / 3600
+        val minutes = (totalSeconds % 3600) / 60
+        val secs = totalSeconds % 60
+
+        return if (hours > 0) {
+            String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, secs)
+        } else {
+            String.format(Locale.ROOT, "%02d:%02d", minutes, secs)
         }
     }
 
@@ -454,6 +516,7 @@ internal class ViewerScreen(
 
         exportStateSaved = false
         exportCancelRequested = false
+        exportStartTimeNanos = 0L
         exportProgressOverlay.isVisible = false
 
         renderer.resize(exportSavedWidth, exportSavedHeight)

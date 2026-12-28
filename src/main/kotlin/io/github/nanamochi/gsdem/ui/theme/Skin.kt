@@ -10,6 +10,7 @@ import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator
 import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator.FreeTypeFontParameter
 import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.scenes.scene2d.ui.List as Scene2dList
+import com.badlogic.gdx.scenes.scene2d.ui.ProgressBar
 import com.badlogic.gdx.scenes.scene2d.ui.ScrollPane
 import com.badlogic.gdx.scenes.scene2d.ui.SelectBox
 import com.badlogic.gdx.scenes.scene2d.ui.Skin
@@ -118,6 +119,7 @@ fun createSkin(palette: Palette): Skin {
     skin.add("warning", Label.LabelStyle(smallFont, palette.gold))
     skin.add("error", Label.LabelStyle(smallFont, palette.accent))
     skin.add("control", Label.LabelStyle(smallFont, palette.text))
+    skin.add("progress", Label.LabelStyle(smallFont, Color.WHITE))
 
     skin.add(
         "default",
@@ -272,6 +274,19 @@ fun createSkin(palette: Palette): Skin {
             knobBefore = sliderLine
             knobBeforeOver = sliderLineActive
             knobBeforeDown = sliderLineActive
+        },
+    )
+
+    val progressHeight = smallFont.lineHeight + 4f
+    val progressBackground =
+        skin.newDrawable("bevel-background-down").apply { minHeight = progressHeight }
+    val progressFill =
+        skin.newDrawable("white", palette.accent).apply { minHeight = progressHeight }
+    skin.add(
+        "default-horizontal",
+        ProgressBar.ProgressBarStyle().apply {
+            background = progressBackground
+            knobBefore = progressFill
         },
     )
 
