@@ -17,6 +17,7 @@ private const val FACE_SIZE = 20
 private const val EDGE_SIZE = 4
 private const val SURFACE_EDGE_SIZE = 4
 private const val MODEL_SIZE = 64
+private const val NODE_SIZE = 24
 private const val MAX_RECORDS = 16 * 1024 * 1024
 private const val MAX_TEXTURES = 16 * 1024
 private const val MAX_ENTITY_BYTES = 16 * 1024 * 1024
@@ -35,6 +36,7 @@ class Bsp(bytes: ByteArray) {
     val edges: List<Edge>
     val surfaceEdges: List<Int>
     val models: List<Model>
+    val nodes: List<Node>
 
     init {
         if (bytes.size < HEADER_SIZE) throw AssetException("invalid BSP30: header is truncated")
@@ -121,6 +123,22 @@ class Bsp(bytes: ByteArray) {
                     visibilityLeaves = reader.readInt(),
                     firstFace = reader.readInt(),
                     faceCount = reader.readInt(),
+                )
+            }
+        nodes =
+            bytes.readRecords(lumps[BspLump.Nodes.index], NODE_SIZE, "nodes") { reader ->
+                val plane = reader.readInt()
+                val children =
+                    listOf(
+                        reader.readUShort().toShort().toInt(),
+                        reader.readUShort().toShort().toInt(),
+                    )
+                reader.readBytes(12)
+                Node(
+                    plane = plane,
+                    children = children,
+                    firstFace = reader.readUShort(),
+                    faceCount = reader.readUShort(),
                 )
             }
     }
@@ -257,6 +275,14 @@ class Bsp(bytes: ByteArray) {
         val tShift: Float,
         val textureIndex: Int,
         val flags: Int,
+    )
+
+    /** A BSP tree node. */
+    data class Node(
+        val plane: Int,
+        val children: List<Int>,
+        val firstFace: Int,
+        val faceCount: Int,
     )
 
     /** A BSP face. */
