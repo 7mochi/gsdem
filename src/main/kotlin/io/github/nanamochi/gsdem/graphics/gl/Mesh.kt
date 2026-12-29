@@ -16,6 +16,7 @@ internal class Mesh(
     private val vao: Int
     private val vbo: Int
     private val ibo: Int
+    private val vertexFloats: Int
     private var disposed = false
 
     data class Attribute(
@@ -30,6 +31,7 @@ internal class Mesh(
         val arrays = IntArray(1)
         gl.glGenVertexArrays(1, arrays, 0)
         vao = arrays[0]
+        vertexFloats = vertices.size
 
         val buffers = BufferUtils.newIntBuffer(2)
         gl.glGenBuffers(2, buffers)
@@ -81,6 +83,24 @@ internal class Mesh(
 
     fun bind() {
         Gdx.gl30.glBindVertexArray(vao)
+    }
+
+    fun updateVertices(vertices: FloatArray) {
+        require(vertices.size == vertexFloats) {
+            "mesh expects $vertexFloats floats, got ${vertices.size}"
+        }
+
+        val gl = Gdx.gl30
+        gl.glBindVertexArray(vao)
+        gl.glBindBuffer(GL20.GL_ARRAY_BUFFER, vbo)
+
+        val vertexBuffer = BufferUtils.newByteBuffer(vertices.size * 4)
+        vertexBuffer.asFloatBuffer().put(vertices)
+        vertexBuffer.position(0)
+
+        gl.glBufferData(GL20.GL_ARRAY_BUFFER, vertices.size * 4, vertexBuffer, GL20.GL_DYNAMIC_DRAW)
+        gl.glBindBuffer(GL20.GL_ARRAY_BUFFER, 0)
+        gl.glBindVertexArray(0)
     }
 
     fun unbind() {
