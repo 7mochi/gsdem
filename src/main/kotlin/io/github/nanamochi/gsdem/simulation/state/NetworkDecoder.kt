@@ -68,6 +68,7 @@ class NetworkDecoder(private val protocol: Protocol) {
     private val clientHistory = ArrayList<ClientEntry>()
     private val playerMap = TreeMap<Int, PlayerInfo>()
     private val eventNames = HashMap<Int, String>()
+    private val modelNames = HashMap<Int, String>()
     private val chatLines = ArrayList<ChatMessage>()
     private val kills = ArrayList<KillNotice>()
     private val events = ArrayList<GameEvent>()
@@ -111,6 +112,10 @@ class NetworkDecoder(private val protocol: Protocol) {
 
     fun latestSnapshot(): Snapshot? = history.lastOrNull()
 
+    internal fun snapshots(): List<Snapshot> = history
+
+    fun modelName(index: Int): String? = modelNames[index]
+
     fun networkFrame(sequence: Long, payload: ByteArray, onMessage: (ParsedMessage) -> Unit) {
         decodePayload(sequence, payload, onMessage)
     }
@@ -145,6 +150,8 @@ class NetworkDecoder(private val protocol: Protocol) {
         copy.playerMap.putAll(playerMap)
         copy.eventNames.clear()
         copy.eventNames.putAll(eventNames)
+        copy.modelNames.clear()
+        copy.modelNames.putAll(modelNames)
         copy.chatLines.clear()
         copy.chatLines.addAll(chatLines)
         copy.kills.clear()
@@ -254,6 +261,7 @@ class NetworkDecoder(private val protocol: Protocol) {
         clientHistory.clear()
         playerMap.clear()
         eventNames.clear()
+        modelNames.clear()
         chatLines.clear()
         kills.clear()
         events.clear()
@@ -475,8 +483,11 @@ class NetworkDecoder(private val protocol: Protocol) {
 
     private fun updateResourceList(resources: List<Resource>) {
         for ([type, name, index, _, _, _, _] in resources) {
-            if (type != ResourceType.EventScript) continue
-            eventNames[index] = name.decodeToString()
+            when (type) {
+                ResourceType.EventScript -> eventNames[index] = name.decodeToString()
+                ResourceType.Model -> modelNames[index] = name.decodeToString()
+                else -> Unit
+            }
         }
     }
 
@@ -817,5 +828,9 @@ private fun Delta.eventArgs(schema: DeltaSchema): EventArgs {
     )
 }
 
-private fun Delta.clientValue(schema: DeltaSchema, name: String): Long? =
-    value(schema, name)?.asI64()
+private fun Delta.clientValue(schema: DeltaSchema, name: String): Long? {
+    val index = schema.fieldIndex(name) ?: return null
+    val field = schema.fields[index]
+    if (entries.none { it.offset == field.offset }) return null
+    return value(schema, name)?.asI64()
+}
