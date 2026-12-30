@@ -260,10 +260,9 @@ internal class WorldRenderer(
         camera.up.set(cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp)
 
         if (fov > 0f) {
-            val aspect =
-                camera.viewportWidth.coerceAtLeast(1f) / camera.viewportHeight.coerceAtLeast(1f)
+            val baseAspect = 4f / 3f
             val half = fov.coerceIn(1f, 179f) * 0.5f * MathUtils.degreesToRadians
-            val vertical = atan(tan(half) / aspect) * 2f
+            val vertical = atan(tan(half) / baseAspect) * 2f
             camera.fieldOfView = (vertical * MathUtils.radiansToDegrees).coerceIn(1f, 179f)
         }
         camera.update()
