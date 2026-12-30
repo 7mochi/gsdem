@@ -1,7 +1,11 @@
 package io.github.nanamochi.gsdem.ui.hud.widget
 
 import com.badlogic.gdx.graphics.Color
+import com.badlogic.gdx.graphics.GL20
+import com.badlogic.gdx.graphics.Texture
+import com.badlogic.gdx.graphics.g2d.Batch
 import com.badlogic.gdx.graphics.g2d.BitmapFont
+import com.badlogic.gdx.graphics.g2d.SpriteBatch
 import com.badlogic.gdx.graphics.g2d.TextureRegion
 import com.badlogic.gdx.scenes.scene2d.ui.Image
 import com.badlogic.gdx.scenes.scene2d.ui.Table
@@ -93,9 +97,10 @@ internal class KillFeed(
             val icon = sprites.icon(HUD_LIST, weaponName) ?: sprites.icon(HUD_LIST, "d_skull")
             if (icon != null) {
                 val [texture, iconWidth, iconHeight] = icon
-                val image = Image(TextureRegionDrawable(TextureRegion(texture)))
-                image.color = if (teamKill) TEAMKILL_ICON_COLOR else KILL_ICON_COLOR
-                row.add(image).size(iconWidth * hudScale, iconHeight * hudScale).right()
+                val tint = if (teamKill) TEAMKILL_ICON_COLOR else KILL_ICON_COLOR
+                row.add(KillIcon(texture, tint))
+                    .size(iconWidth * hudScale, iconHeight * hudScale)
+                    .right()
             }
 
             val [victimName, victimTeam] = victim.nameAndTeam()
@@ -113,5 +118,24 @@ internal class KillFeed(
 
             add(row).right().height(KILL_STEP * hudScale).row()
         }
+    }
+}
+
+private class KillIcon(
+    texture: Texture,
+    tint: Color,
+) : Image(TextureRegionDrawable(TextureRegion(texture))) {
+    init {
+        color = tint
+    }
+
+    override fun draw(
+        batch: Batch,
+        parentAlpha: Float,
+    ) {
+        val spriteBatch = batch as? SpriteBatch ?: return
+        spriteBatch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE)
+        super.draw(batch, parentAlpha)
+        spriteBatch.setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
     }
 }
