@@ -68,7 +68,7 @@ class NetworkDecoder(private val protocol: Protocol) {
     private val clientHistory = ArrayList<ClientEntry>()
     private val playerMap = TreeMap<Int, PlayerInfo>()
     private val eventNames = HashMap<Int, String>()
-    private val modelNames = HashMap<Int, String>()
+    private val modelPaths = HashMap<Int, String>()
     private val chatLines = ArrayList<ChatMessage>()
     private val kills = ArrayList<KillNotice>()
     private val events = ArrayList<GameEvent>()
@@ -114,7 +114,7 @@ class NetworkDecoder(private val protocol: Protocol) {
 
     internal fun snapshots(): List<Snapshot> = history
 
-    fun modelName(index: Int): String? = modelNames[index]
+    internal fun modelNames(): Map<Int, String> = modelPaths
 
     fun networkFrame(sequence: Long, payload: ByteArray, onMessage: (ParsedMessage) -> Unit) {
         decodePayload(sequence, payload, onMessage)
@@ -150,8 +150,8 @@ class NetworkDecoder(private val protocol: Protocol) {
         copy.playerMap.putAll(playerMap)
         copy.eventNames.clear()
         copy.eventNames.putAll(eventNames)
-        copy.modelNames.clear()
-        copy.modelNames.putAll(modelNames)
+        copy.modelPaths.clear()
+        copy.modelPaths.putAll(modelPaths)
         copy.chatLines.clear()
         copy.chatLines.addAll(chatLines)
         copy.kills.clear()
@@ -261,7 +261,7 @@ class NetworkDecoder(private val protocol: Protocol) {
         clientHistory.clear()
         playerMap.clear()
         eventNames.clear()
-        modelNames.clear()
+        modelPaths.clear()
         chatLines.clear()
         kills.clear()
         events.clear()
@@ -485,7 +485,7 @@ class NetworkDecoder(private val protocol: Protocol) {
         for ([type, name, index, _, _, _, _] in resources) {
             when (type) {
                 ResourceType.EventScript -> eventNames[index] = name.decodeToString()
-                ResourceType.Model -> modelNames[index] = name.decodeToString()
+                ResourceType.Model -> modelPaths[index] = name.decodeToString()
                 else -> Unit
             }
         }

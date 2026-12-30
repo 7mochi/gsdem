@@ -26,6 +26,7 @@ data class ClientState(
     val events: List<GameEvent>,
     val scoreRows: List<ScoreRow>,
     val scoreboard: ScoreboardState,
+    val viewModelAnimation: ViewModelAnimation? = null,
 )
 
 /** Player slot metadata from userinfo, game messages or legacy updates. */
@@ -85,4 +86,18 @@ data class EntityState(
     val custom: Boolean,
     val schema: DeltaSchema,
     val fields: Delta,
-)
+) {
+    internal fun floatField(name: String): Float =
+        fields.value(schema, name)?.asF64()?.toFloat() ?: 0f
+
+    internal fun intField(name: String): Int = fields.value(schema, name)?.asI64()?.toInt() ?: 0
+
+    internal fun origin(): Vector3 =
+        Vector3(floatField("origin[0]"), floatField("origin[1]"), floatField("origin[2]"))
+
+    internal fun angles(): Vector3 =
+        Vector3(floatField("angles[0]"), floatField("angles[1]"), floatField("angles[2]"))
+}
+
+/** Animation playing on the first-person weapon. */
+data class ViewModelAnimation(val sequence: Int, val body: Int, val startedAt: Double)

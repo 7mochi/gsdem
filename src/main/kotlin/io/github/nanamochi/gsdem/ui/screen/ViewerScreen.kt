@@ -364,13 +364,12 @@ internal class ViewerScreen(
         delta: Float,
     ) {
         val state = simulation.state
-        val camera = simulation.presentedCamera(time)
+        val scene = simulation.presentedScene(time)
+        val camera = scene.camera
         renderer.render(
             width = width,
             height = height,
-            origin = camera.origin,
-            angles = camera.angles,
-            fov = camera.fov,
+            scene = scene,
             styles = state.lightStyles,
             time = simulation.serverTime,
         )
@@ -569,5 +568,5 @@ private fun Header.openRenderer(
     require(map.isNotEmpty()) { "demo header has no map name" }
     val bsp = Bsp(content.read("maps/$map.bsp"))
 
-    return WorldRenderer(World(bsp, content), background)
+    return WorldRenderer(World(bsp, content), background, content)
 }

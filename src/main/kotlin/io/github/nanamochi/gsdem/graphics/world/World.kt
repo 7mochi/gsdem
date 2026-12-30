@@ -5,6 +5,7 @@ import com.badlogic.gdx.math.Vector3
 import io.github.nanamochi.gsdem.gamedata.GameContent
 import io.github.nanamochi.gsdem.gamedata.formats.Bsp
 import io.github.nanamochi.gsdem.graphics.gl.TextureImage
+import io.github.nanamochi.gsdem.graphics.light.LightTree
 import kotlin.math.max
 
 internal const val WORLD_VERTEX_FLOATS = 13
@@ -22,6 +23,7 @@ internal class World(
     val textures: List<TextureImage>
     val lightmap: TextureImage
     val missingTextures: List<String>
+    val lightTree: LightTree = LightTree(bsp)
 
     init {
         val bspTextures = bsp.loadTextures(content)
@@ -107,7 +109,7 @@ internal class World(
                 val twoSided = modelIndex > 0 && warp
                 val light =
                     lightmaps.getOrNull(faceIndex)?.let { map ->
-                        FaceLight.from(map, packer)
+                        faceLight(map, packer)
                     }
                 if (light != null) lights[faceIndex] = light
 
@@ -225,6 +227,32 @@ internal class World(
         this.missingTextures = missingNames.distinct()
     }
 
+    private fun faceLight(
+        light: Bsp.Lightmap,
+        packer: ShelfPacker,
+    ): FaceLight? {
+        val styles = light.styles.takeWhile { (it.toInt() and 0xFF) != 255 }
+        if (styles.isEmpty()) return null
+
+        val styleValues = FloatArray(4) { 255f }
+        for (index in styles.indices.take(4)) {
+            styleValues[index] = (styles[index].toInt() and 0xFF).toFloat()
+        }
+
+        val [packerX, packerY] = packer.place((light.width + 2) * styles.size, light.height + 2)
+
+        return FaceLight(
+            minS = light.minS,
+            minT = light.minT,
+            width = light.width,
+            height = light.height,
+            styles = styleValues,
+            x = packerX,
+            y = packerY,
+            data = light,
+        )
+    }
+
     private fun fillAtlas(
         pixels: ByteArray,
         lights: Map<Int, FaceLight>,
@@ -299,35 +327,7 @@ private data class FaceLight(
     val x: Int,
     val y: Int,
     val data: Bsp.Lightmap,
-) {
-    companion object {
-        fun from(
-            light: Bsp.Lightmap,
-            packer: ShelfPacker,
-        ): FaceLight? {
-            val styles = light.styles.takeWhile { (it.toInt() and 0xFF) != 255 }
-            if (styles.isEmpty()) return null
-
-            val styleValues = FloatArray(4) { 255f }
-            for (index in styles.indices.take(4)) {
-                styleValues[index] = (styles[index].toInt() and 0xFF).toFloat()
-            }
-
-            val [packerX, packerY] = packer.place((light.width + 2) * styles.size, light.height + 2)
-
-            return FaceLight(
-                minS = light.minS,
-                minT = light.minT,
-                width = light.width,
-                height = light.height,
-                styles = styleValues,
-                x = packerX,
-                y = packerY,
-                data = light,
-            )
-        }
-    }
-}
+)
 
 private data class Polygon(
     val model: Int,

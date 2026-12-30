@@ -1,0 +1,473 @@
+package io.github.nanamochi.gsdem.graphics.model
+
+import com.badlogic.gdx.Gdx
+import com.badlogic.gdx.graphics.GL20
+import com.badlogic.gdx.graphics.Texture
+import com.badlogic.gdx.graphics.glutils.ShaderProgram
+import com.badlogic.gdx.math.Matrix4
+import com.badlogic.gdx.math.Vector3
+import com.badlogic.gdx.utils.Disposable
+import com.badlogic.gdx.utils.GdxRuntimeException
+import io.github.nanamochi.gsdem.gamedata.GameContent
+import io.github.nanamochi.gsdem.gamedata.formats.loadMdl
+import io.github.nanamochi.gsdem.graphics.gl.Mesh
+import io.github.nanamochi.gsdem.graphics.gl.TextureCache
+import io.github.nanamochi.gsdem.graphics.light.LightTree
+import io.github.nanamochi.gsdem.simulation.PresentedScene
+
+/** Draws studio models with CPU skinning. */
+internal class ModelRenderer(
+    private val content: GameContent?,
+    private val lightTree: LightTree?,
+) : Disposable {
+    private val shaderProgram =
+        ShaderProgram(
+            Gdx.files.internal("shaders/model.vert").readString(),
+            Gdx.files.internal("shaders/model.frag").readString(),
+        )
+    private val uniformViewProjection: Int
+    private val uniformTexture: Int
+    private val uniformGamma: Int
+    private val uniformLightParams: Int
+    private val textures = TextureCache()
+    private val modelCache = HashMap<String, Model?>()
+    private val modelTextures = HashMap<String, List<Texture>>()
+    private val variants = HashMap<String, GpuModel?>()
+    private var disposed = false
+
+    init {
+        if (!shaderProgram.isCompiled) {
+            shaderProgram.dispose()
+            throw GdxRuntimeException("Failed to compile model shader: ${shaderProgram.log}")
+        }
+
+        uniformViewProjection = shaderProgram.fetchUniformLocation("u_viewProjection", false)
+        uniformTexture = shaderProgram.fetchUniformLocation("u_texture", false)
+        uniformGamma = shaderProgram.fetchUniformLocation("u_gamma", false)
+        uniformLightParams = shaderProgram.fetchUniformLocation("u_lightParams", false)
+    }
+
+    fun render(
+        viewProjection: Matrix4,
+        scene: PresentedScene,
+        lightStyles: FloatArray,
+        gamma: FloatArray,
+        eyeOrigin: Vector3,
+        eyeAngles: Vector3,
+    ) {
+        val requested = models(scene)
+        if (requested.isEmpty()) return
+
+        val eyeRight = angleRight(eyeAngles)
+        val world = requested.filterNot { it.viewmodel }
+        val viewmodel = requested.filter { it.viewmodel }
+
+        draw(viewProjection, world, lightStyles, gamma, eyeOrigin, eyeRight)
+
+        if (viewmodel.isNotEmpty()) {
+            Gdx.gl.glDepthMask(true)
+            Gdx.gl.glClearDepthf(1f)
+            Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT)
+            draw(viewProjection, viewmodel, lightStyles, gamma, eyeOrigin, eyeRight)
+        }
+    }
+
+    private fun draw(
+        viewProjection: Matrix4,
+        requested: List<RenderModel>,
+        lightStyles: FloatArray,
+        gamma: FloatArray,
+        eyeOrigin: Vector3,
+        eyeRight: Vector3,
+    ) {
+        if (requested.isEmpty()) return
+
+        var boundShader = false
+
+        for (request in requested) {
+            val path = request.path.replace('\\', '/').lowercase()
+            val model = load(path) ?: continue
+            val gpuTextures = modelTextures[path] ?: continue
+            val variant = variant(model, path, request.body, request.skin, gpuTextures) ?: continue
+            val sequence =
+                model.mdl.sequences.getOrNull(request.sequence.coerceAtLeast(0))
+                    ?: model.mdl.sequences.firstOrNull()
+                    ?: continue
+
+            val frame =
+                ModelPose.estimateFrame(
+                    sequence,
+                    request.frame.toDouble(),
+                    request.elapsed.toDouble() *
+                        request.framerate.toDouble() *
+                        sequence.fps.toDouble(),
+                )
+            val bones =
+                ModelPose.evaluatePose(
+                    model.mdl,
+                    request.sequence,
+                    frame,
+                    request.blending.map { it.toDouble() },
+                    request.controllers.map { it.toDouble() },
+                    request.origin,
+                    request.angles,
+                    player = request.player,
+                    gait =
+                        if (request.gaitSequence != 0) {
+                            GaitPose(
+                                request.gaitSequence,
+                                request.gaitYaw,
+                                request.gaitTorso,
+                                request.gaitDistance.toDouble(),
+                                request.gaitElapsed.toDouble(),
+                            )
+                        } else {
+                            null
+                        },
+                    previous = request.previous,
+                ) ?: continue
+
+            if (!boundShader) {
+                Gdx.gl.glDisable(GL20.GL_CULL_FACE)
+                shaderProgram.bind()
+                shaderProgram.setUniformMatrix(uniformViewProjection, viewProjection)
+                shaderProgram.setUniformi(uniformTexture, 0)
+                shaderProgram.setUniform4fv(uniformGamma, gamma, 0, 4)
+                shaderProgram.setUniform4fv(uniformLightParams, gamma, 4, 4)
+                boundShader = true
+            }
+
+            val light =
+                lightTree?.at(request.origin, lightStyles)?.let(::modelLight)
+                    ?: ModelLight(128f, 64f, Vector3(1f, 1f, 1f))
+            variant.mesh.updateVertices(variant.skin(bones, light, eyeOrigin, eyeRight))
+            variant.mesh.bind()
+
+            for (batch in variant.batches) {
+                if (batch.additive) {
+                    Gdx.gl.glEnable(GL20.GL_BLEND)
+                    Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE)
+                }
+                variant.textures.getOrNull(batch.texture)?.bind(0)
+                variant.mesh.render(batch.first, batch.count)
+                if (batch.additive) Gdx.gl.glDisable(GL20.GL_BLEND)
+            }
+
+            variant.mesh.unbind()
+        }
+
+        if (boundShader) Gdx.gl20.glUseProgram(0)
+    }
+
+    private fun models(scene: PresentedScene): List<RenderModel> {
+        val result = ArrayList<RenderModel>()
+
+        for (presented in scene.entities) {
+            val entity = presented.entity
+            if (entity.number == 0 || entity.number == scene.viewEntity) continue
+            if ((entity.floatField("effects").toLong() and 128L) != 0L) continue
+
+            val player = scene.players.firstOrNull { it.slot + 1 == entity.number }
+            val gaitSequence = entity.intField("gaitsequence")
+            val gait = presented.gait
+
+            val playerPath =
+                player?.model?.takeIf { it.isNotBlank() }?.let { "models/player/$it/$it.mdl" }
+            val modelIndex = entity.intField("modelindex")
+            val modelPath =
+                playerPath ?: scene.modelNames[modelIndex]?.replace('\\', '/') ?: continue
+            if (!modelPath.endsWith(".mdl")) continue
+
+            val change = presented.change
+            val previous =
+                if (change != null && change.at != 0f) {
+                    PreviousPose(
+                        sequence = change.sequence.coerceAtLeast(0),
+                        cycle = change.frame.toDouble(),
+                        elapsed = change.heldAt - change.animtime.toDouble(),
+                        framerate = change.framerate.toDouble(),
+                        blending = change.blending.map { it.toDouble() },
+                        since = scene.clientTime.toDouble() - change.at.toDouble(),
+                    )
+                } else {
+                    null
+                }
+
+            result.add(
+                RenderModel(
+                    path = modelPath,
+                    sequence = entity.intField("sequence"),
+                    frame = entity.floatField("frame"),
+                    elapsed = (scene.clientTime - entity.floatField("animtime")).coerceAtLeast(0f),
+                    framerate = entity.floatField("framerate"),
+                    body = entity.intField("body"),
+                    skin = entity.intField("skin"),
+                    origin = presented.origin,
+                    angles = presented.angles,
+                    controllers = List(4) { entity.floatField("controller[$it]") },
+                    blending = List(2) { entity.floatField("blending[$it]") },
+                    player = player != null,
+                    gaitSequence = if (gait != null) gaitSequence else 0,
+                    gaitYaw = gait?.yaw ?: 0f,
+                    gaitTorso = gait?.torso ?: 0f,
+                    gaitDistance = gait?.distance?.toFloat() ?: 0f,
+                    gaitElapsed = gait?.elapsed?.toFloat() ?: 0f,
+                    previous = previous,
+                )
+            )
+        }
+
+        val viewModelPath =
+            scene.status.let { status ->
+                scene.modelNames[status.viewModel]?.replace('\\', '/')?.takeIf {
+                    it.endsWith(".mdl") && status.health > 0
+                }
+            }
+
+        if (viewModelPath != null) {
+            val animation = scene.viewModelAnimation
+            val aim = scene.camera.aim
+            val origin = scene.camera.origin
+            result.add(
+                RenderModel(
+                    path = viewModelPath,
+                    sequence = animation?.sequence ?: 0,
+                    frame = 0f,
+                    elapsed =
+                        if (animation != null) {
+                            (scene.time - animation.startedAt).toFloat().coerceAtLeast(0f)
+                        } else {
+                            scene.clientTime
+                        },
+                    framerate = 1f,
+                    body = animation?.body ?: 0,
+                    skin = 0,
+                    origin = Vector3(origin.x, origin.y, origin.z - 1f),
+                    angles = Vector3(-aim.x, aim.y, aim.z),
+                    controllers = List(4) { 127f },
+                    blending = List(2) { 0f },
+                    viewmodel = true,
+                )
+            )
+        }
+
+        return result
+    }
+
+    private fun modelLight(color: Vector3): ModelLight {
+        val brightest = maxOf(color.x, color.y, color.z)
+        if (brightest <= 0f) return ModelLight(0f, 0f, Vector3(1f, 1f, 1f))
+
+        return ModelLight(
+            ambient = brightest.coerceAtMost(128f),
+            shade = brightest.coerceAtMost(192f),
+            color =
+                Vector3(
+                    color.x / brightest,
+                    color.y / brightest,
+                    color.z / brightest,
+                ),
+        )
+    }
+
+    private fun load(path: String): Model? {
+        val normalized = path.replace('\\', '/').lowercase()
+        if (modelCache.containsKey(normalized)) return modelCache[normalized]
+
+        val loaded = content?.let { content ->
+            runCatching { Model(loadMdl(content, path), path) }.getOrNull()
+        }
+        modelCache[normalized] = loaded
+        if (loaded != null) {
+            modelTextures[normalized] =
+                loaded.textures.map { image ->
+                    textures.get(
+                        key = image.key,
+                        image = image,
+                        mipmaps = true,
+                        wrap = Texture.TextureWrap.Repeat,
+                    )
+                }
+        }
+
+        return loaded
+    }
+
+    private fun variant(
+        model: Model,
+        path: String,
+        body: Int,
+        skin: Int,
+        gpuTextures: List<Texture>,
+    ): GpuModel? {
+        val key = "$path/$body/$skin"
+        if (variants.containsKey(key)) return variants[key]
+
+        val built = buildVariant(model, body, skin, gpuTextures)
+        variants[key] = built
+
+        return built
+    }
+
+    private fun buildVariant(
+        model: Model,
+        body: Int,
+        skin: Int,
+        gpuTextures: List<Texture>,
+    ): GpuModel? {
+        val mesh = model.mesh(body, skin) ?: return null
+        val glMesh =
+            Mesh(
+                vertices = mesh.vertices,
+                indices = mesh.indices,
+                program = shaderProgram,
+                strideBytes = 8 * 4,
+                attributes =
+                    listOf(
+                        Mesh.Attribute("a_position", 3, 0),
+                        Mesh.Attribute("a_uv", 2, 12),
+                        Mesh.Attribute("a_light", 3, 20),
+                    ),
+            )
+
+        return GpuModel(mesh.template, mesh.batches, glMesh, gpuTextures)
+    }
+
+    override fun dispose() {
+        if (disposed) return
+        disposed = true
+
+        variants.values.forEach { it?.mesh?.dispose() }
+        variants.clear()
+        modelTextures.clear()
+        modelCache.clear()
+        textures.dispose()
+        shaderProgram.dispose()
+    }
+}
+
+private data class ModelLight(
+    val ambient: Float,
+    val shade: Float,
+    val color: Vector3,
+) {
+    /** A vertex's light, shaded by [normal]. */
+    fun vertex(normal: Vector3): Vector3 {
+        val facing = (-normal.z).coerceAtMost(1f)
+        val softened = (facing + 0.5f) / 1.5f
+        var illum = ambient + shade
+        if (softened > 0f) illum -= shade * softened
+        val level = illum.coerceIn(0f, 255f) / 255f
+        return Vector3(color.x * level, color.y * level, color.z * level)
+    }
+
+    /** A flat-shaded vertex's light. */
+    fun flat(): Vector3 {
+        val level = (ambient + shade * 0.8f).coerceIn(0f, 255f) / 255f
+        return Vector3(color.x * level, color.y * level, color.z * level)
+    }
+}
+
+private class GpuModel(
+    private val template: List<TemplateVertex>,
+    val batches: List<Batch>,
+    val mesh: Mesh,
+    val textures: List<Texture>,
+) {
+    fun skin(
+        bones: List<BoneTransform>,
+        light: ModelLight,
+        eyeOrigin: Vector3,
+        eyeRight: Vector3,
+    ): FloatArray {
+        val out = FloatArray(template.size * 8)
+        val chromeAxes = HashMap<Int, Pair<Vector3, Vector3>>()
+        for ((index, vertex) in template.withIndex()) {
+            val bone = bones.getOrNull(vertex.bone)
+            val point = bone?.transformPoint(vertex.point) ?: vertex.point
+            val normal =
+                bones.getOrNull(vertex.normalBone)?.transformDirection(vertex.normal)
+                    ?: vertex.normal.cpy()
+            if (normal.len2() > 0f) normal.nor() else normal.set(0f, 0f, 1f)
+            val lit = if (vertex.flat) light.flat() else light.vertex(normal)
+            var u = vertex.u
+            var v = vertex.v
+            if (vertex.chrome) {
+                val matrix = bones.getOrNull(vertex.normalBone)
+                if (matrix != null) {
+                    val boneOrigin =
+                        Vector3(
+                            matrix[0, 3].toFloat(),
+                            matrix[1, 3].toFloat(),
+                            matrix[2, 3].toFloat(),
+                        )
+                    val axes =
+                        chromeAxes.getOrPut(vertex.normalBone) {
+                            chromeAxes(boneOrigin, eyeOrigin, eyeRight)
+                        }
+                    u = (axes.first.dot(normal) + 1f) * vertex.scaleU
+                    v = (axes.second.dot(normal) + 1f) * vertex.scaleV
+                }
+            }
+            val at = index * 8
+            out[at] = point.x
+            out[at + 1] = point.y
+            out[at + 2] = point.z
+            out[at + 3] = u
+            out[at + 4] = v
+            out[at + 5] = lit.x
+            out[at + 6] = lit.y
+            out[at + 7] = lit.z
+        }
+        return out
+    }
+}
+
+private data class RenderModel(
+    val path: String,
+    val sequence: Int,
+    val frame: Float,
+    val elapsed: Float,
+    val framerate: Float,
+    val body: Int,
+    val skin: Int,
+    val origin: Vector3,
+    val angles: Vector3,
+    val controllers: List<Float>,
+    val blending: List<Float>,
+    val player: Boolean = false,
+    val gaitSequence: Int = 0,
+    val gaitYaw: Float = 0f,
+    val gaitTorso: Float = 0f,
+    val gaitDistance: Float = 0f,
+    val gaitElapsed: Float = 0f,
+    val viewmodel: Boolean = false,
+    val previous: PreviousPose? = null,
+)
+
+private fun angleRight(angles: Vector3): Vector3 {
+    val pitch = angles.x * Math.PI.toFloat() / 180f
+    val yaw = angles.y * Math.PI.toFloat() / 180f
+    val roll = angles.z * Math.PI.toFloat() / 180f
+    val sp = kotlin.math.sin(pitch)
+    val cp = kotlin.math.cos(pitch)
+    val sy = kotlin.math.sin(yaw)
+    val cy = kotlin.math.cos(yaw)
+    val sr = kotlin.math.sin(roll)
+    val cr = kotlin.math.cos(roll)
+    return Vector3(-sr * sp * cy + cr * sy, -sr * sp * sy - cr * cy, -sr * cp)
+}
+
+private fun chromeAxes(
+    bone: Vector3,
+    eye: Vector3,
+    eyeRight: Vector3,
+): Pair<Vector3, Vector3> {
+    val towards = Vector3(bone).sub(eye)
+    if (towards.len2() > 0f) towards.nor()
+    val up = Vector3(towards).crs(eyeRight)
+    if (up.len2() > 0f) up.nor()
+    val right = Vector3(towards).crs(up)
+    if (right.len2() > 0f) right.nor()
+    return right to up
+}

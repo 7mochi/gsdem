@@ -8,18 +8,26 @@ import io.github.nanamochi.gsdem.dem.demo.types.Header
 import io.github.nanamochi.gsdem.dem.demo.types.LegacyNetwork
 import io.github.nanamochi.gsdem.dem.demo.types.LegacyRefParams
 import io.github.nanamochi.gsdem.dem.demo.types.NetworkMessage
+import io.github.nanamochi.gsdem.dem.demo.types.WeaponAnimation
 import io.github.nanamochi.gsdem.dem.message.LegacySvcServerInfo
 import io.github.nanamochi.gsdem.dem.message.SvcLightStyle
 import io.github.nanamochi.gsdem.dem.message.SvcServerInfo
 import io.github.nanamochi.gsdem.dem.message.SvcSetView
+import io.github.nanamochi.gsdem.dem.message.SvcWeaponAnim
 import io.github.nanamochi.gsdem.dem.message.types.ParsedMessage
 import io.github.nanamochi.gsdem.dem.protocol.Protocols
 import io.github.nanamochi.gsdem.simulation.state.Camera
 import io.github.nanamochi.gsdem.simulation.state.ClientState
+import io.github.nanamochi.gsdem.simulation.state.EntityState
+import io.github.nanamochi.gsdem.simulation.state.Gait
+import io.github.nanamochi.gsdem.simulation.state.GaitTrack
 import io.github.nanamochi.gsdem.simulation.state.NetworkDecoder
 import io.github.nanamochi.gsdem.simulation.state.ScoreRow
 import io.github.nanamochi.gsdem.simulation.state.ScoreboardState
+import io.github.nanamochi.gsdem.simulation.state.SequenceChange
+import io.github.nanamochi.gsdem.simulation.state.Snapshot
 import io.github.nanamochi.gsdem.simulation.state.Status
+import io.github.nanamochi.gsdem.simulation.state.ViewModelAnimation
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.TreeMap
@@ -29,8 +37,8 @@ import kotlinx.io.bytestring.decodeToString
 
 private const val DEFAULT_FOV = 90f
 private const val CHECKPOINT_INTERVAL = 10.0
-private const val CAMERA_INTERPOLATION = 0.1
-private const val CAMERA_TELEPORT = 128f
+private const val INTERPOLATION = 0.1
+private const val TELEPORT = 128f
 private const val CAMERA_RECENT = 64
 
 /** Sequential simulation of one demo. Moving back restarts from the first group. */
@@ -51,6 +59,13 @@ class Simulation(bytes: ByteArray) {
     private var legacyViewHeight = 0f
     private var legacyPunchAngle = Vector3.Zero.cpy()
     private var clientState = initialState()
+    private var messageTime = 0.0
+    private var snapshotSequence = -1L
+    private var snapshotServerTime = 0
+    private var snapshotTime = 0.0
+    private var gaitTracks = HashMap<Int, GaitTrack>()
+    private var lastGaitTime: Double? = null
+    private var sequenceChanges = HashMap<Int, SequenceChange>()
     private val recentCameras = ArrayDeque<CameraSample>()
     private val checkpoints = TreeMap<Double, Checkpoint>()
 
@@ -81,7 +96,7 @@ class Simulation(bytes: ByteArray) {
     fun presentedCamera(seconds: Double): Camera {
         if (recentCameras.isEmpty()) return clientState.camera
 
-        val render = seconds - CAMERA_INTERPOLATION
+        val render = seconds - INTERPOLATION
         var later = 0
         while (later < recentCameras.size && recentCameras[later].time <= render) {
             later++
@@ -126,8 +141,11 @@ class Simulation(bytes: ByteArray) {
         if (target < reached) {
             restoreCheckpoint(target)
         } else {
-            val checkpoint = checkpoints.floorEntry(target)?.value
-            if (checkpoint != null && checkpoint.time > reached) restoreCheckpoint(checkpoint.time)
+            val previous = checkpoints.floorEntry(target)
+            if (previous != null) {
+                val [_, checkpoint] = previous
+                if (checkpoint.time > reached) restoreCheckpoint(checkpoint.time)
+            }
         }
         while (true) {
             val group = peek() ?: break
@@ -144,6 +162,99 @@ class Simulation(bytes: ByteArray) {
             val current = positionState
             if (current != null && current.group >= group) break
             if (!step()) break
+        }
+    }
+
+    fun presentedScene(
+        seconds: Double,
+        camera: Camera = presentedCamera(seconds),
+    ): PresentedScene {
+        val clientTime = clientTime(seconds)
+        val renderTime = clientTime - INTERPOLATION
+        val snapshots = networkDecoder.snapshots()
+        val entities =
+            clientState.entities.map { entity ->
+                val [origin, angles] =
+                    positionAt(entity, renderTime, snapshots)
+                        ?: (entity.origin() to entity.angles())
+                val player = clientState.players.any { it.slot + 1 == entity.number }
+                val gaitSequence = entity.intField("gaitsequence")
+                val gait =
+                    if (player && gaitSequence != 0) gaitTracks[entity.number]?.gait else null
+                PresentedEntity(entity, origin, angles, gait, sequenceChanges[entity.number])
+            }
+
+        return PresentedScene(
+            camera = camera,
+            time = seconds,
+            clientTime = clientTime,
+            viewEntity = clientState.viewEntity,
+            entities = entities,
+            players = clientState.players,
+            status = clientState.status,
+            viewModelAnimation = clientState.viewModelAnimation,
+            modelNames = networkDecoder.modelNames(),
+        )
+    }
+
+    private fun clientTime(time: Double): Float = serverTime + (time - snapshotTime).toFloat()
+
+    private fun positionAt(
+        entity: EntityState,
+        renderTime: Double,
+        history: List<Snapshot>,
+    ): Pair<Vector3, Vector3>? {
+        val later = history.indexOfFirst {
+            Float.fromBits(it.serverTimeBits).toDouble() > renderTime
+        }
+        if (later < 0) return null
+
+        val [_, afterTimeBits, afterEntities, _] = history[later]
+        val after = matchingEntity(afterEntities, entity) ?: return null
+
+        val afterOrigin = after.origin()
+        val afterAngles = after.angles()
+        if (later == 0) return afterOrigin to afterAngles
+
+        val [_, beforeTimeBits, beforeEntities, _] = history[later - 1]
+        val before = matchingEntity(beforeEntities, entity) ?: return afterOrigin to afterAngles
+        val beforeOrigin = before.origin()
+        val beforeAngles = before.angles()
+        val dx = afterOrigin.x - beforeOrigin.x
+        val dy = afterOrigin.y - beforeOrigin.y
+        val dz = afterOrigin.z - beforeOrigin.z
+        val afterTime = Float.fromBits(afterTimeBits).toDouble()
+        val beforeTime = Float.fromBits(beforeTimeBits).toDouble()
+        if (dx * dx + dy * dy + dz * dz > TELEPORT * TELEPORT || afterTime <= beforeTime) {
+            return afterOrigin to afterAngles
+        }
+
+        val fraction =
+            ((renderTime - beforeTime) / (afterTime - beforeTime)).coerceIn(0.0, 1.0).toFloat()
+        val origin =
+            Vector3(
+                beforeOrigin.x + dx * fraction,
+                beforeOrigin.y + dy * fraction,
+                beforeOrigin.z + dz * fraction,
+            )
+        val angles =
+            Vector3(
+                beforeAngles.x + halfTurn(afterAngles.x - beforeAngles.x) * fraction,
+                beforeAngles.y + halfTurn(afterAngles.y - beforeAngles.y) * fraction,
+                beforeAngles.z + halfTurn(afterAngles.z - beforeAngles.z) * fraction,
+            )
+
+        return origin to angles
+    }
+
+    private fun matchingEntity(
+        entities: List<EntityState>,
+        reference: EntityState,
+    ): EntityState? {
+        val modelIndex = reference.intField("modelindex")
+
+        return entities.firstOrNull {
+            it.number == reference.number && it.intField("modelindex") == modelIndex
         }
     }
 
@@ -181,6 +292,12 @@ class Simulation(bytes: ByteArray) {
         legacyViewHeight = 0f
         legacyPunchAngle = Vector3.Zero.cpy()
         clientState = initialState()
+        snapshotSequence = -1L
+        snapshotServerTime = 0
+        snapshotTime = 0.0
+        gaitTracks = HashMap()
+        lastGaitTime = null
+        sequenceChanges = HashMap()
         recentCameras.clear()
     }
 
@@ -217,8 +334,39 @@ class Simulation(bytes: ByteArray) {
             }
         }
         positionState = Position(group.number, networkDecoder.segment, group.time)
+        stepGaits(group.time)
         if (group.time > reached) reached = group.time
         saveCheckpoint(group.time)
+    }
+
+    private fun stepGaits(time: Double) {
+        val dt = lastGaitTime?.let { (time - it).coerceIn(0.0, 1.0).toFloat() } ?: 0f
+        lastGaitTime = time
+
+        val next = HashMap<Int, GaitTrack>()
+        val renderTime = clientTime(time) - INTERPOLATION
+        val snapshots = networkDecoder.snapshots()
+
+        for (entity in clientState.entities) {
+            val isPlayer = clientState.players.any { it.slot + 1 == entity.number }
+            val gaitSequence = entity.intField("gaitsequence")
+            if (!isPlayer || gaitSequence == 0) continue
+
+            val modelIndex = entity.intField("modelindex")
+            val [origin, angles] =
+                positionAt(entity, renderTime, snapshots) ?: (entity.origin() to entity.angles())
+            val yaw = angles.y
+            val existing = gaitTracks[entity.number]
+            val track =
+                if (existing != null && existing.modelIndex == modelIndex) {
+                    existing
+                } else {
+                    GaitTrack(modelIndex, Gait(yaw = yaw), origin.cpy())
+                }
+            next[entity.number] = track.step(origin, yaw, dt)
+        }
+
+        gaitTracks = next
     }
 
     private fun saveCheckpoint(time: Double) {
@@ -226,7 +374,7 @@ class Simulation(bytes: ByteArray) {
 
         val previous = checkpoints.floorEntry(time)
         if (previous != null) {
-            val checkpoint = previous.value
+            val [_, checkpoint] = previous
             if (time - checkpoint.time < CHECKPOINT_INTERVAL) return
         }
 
@@ -234,7 +382,7 @@ class Simulation(bytes: ByteArray) {
     }
 
     private fun restoreCheckpoint(target: Double) {
-        val checkpoint = checkpoints.floorEntry(target)?.value ?: return
+        val [_, checkpoint] = checkpoints.floorEntry(target) ?: return
 
         frameReader.restore(checkpoint.frameReader)
         networkDecoder = checkpoint.decoder.copy()
@@ -242,6 +390,12 @@ class Simulation(bytes: ByteArray) {
         legacyViewHeight = checkpoint.legacyViewHeight
         legacyPunchAngle = checkpoint.legacyPunchAngle.cpy()
         clientState = checkpoint.clientState
+        snapshotSequence = checkpoint.snapshotSequence
+        snapshotServerTime = checkpoint.snapshotServerTime
+        snapshotTime = checkpoint.snapshotTime
+        gaitTracks = HashMap(checkpoint.gaitTracks)
+        lastGaitTime = checkpoint.lastGaitTime
+        sequenceChanges = HashMap(checkpoint.sequenceChanges)
         recentCameras.clear()
         recentCameras.addAll(checkpoint.recentCameras)
         positionState = checkpoint.position
@@ -260,6 +414,12 @@ class Simulation(bytes: ByteArray) {
             legacyViewHeight = legacyViewHeight,
             legacyPunchAngle = legacyPunchAngle.cpy(),
             clientState = clientState,
+            snapshotSequence = snapshotSequence,
+            snapshotServerTime = snapshotServerTime,
+            snapshotTime = snapshotTime,
+            gaitTracks = gaitTracks.toMap(),
+            lastGaitTime = lastGaitTime,
+            sequenceChanges = sequenceChanges.toMap(),
             recentCameras = recentCameras.toList(),
             position = positionState,
             reach = reached,
@@ -267,25 +427,11 @@ class Simulation(bytes: ByteArray) {
             stopped = stoppedState,
         )
 
-    private data class Checkpoint(
-        val time: Double,
-        val decoder: NetworkDecoder,
-        val frameReader: FrameReader.State,
-        val legacySimOrigin: Vector3,
-        val legacyViewHeight: Float,
-        val legacyPunchAngle: Vector3,
-        val clientState: ClientState,
-        val recentCameras: List<CameraSample>,
-        val position: Position?,
-        val reach: Double,
-        val exhausted: Boolean,
-        val stopped: SimulationException?,
-    )
-
     private fun dispatch(
         record: Record,
         time: Double,
     ) {
+        messageTime = time
         when (val body = record.body) {
             is NetworkMessage -> {
                 networkDecoder.networkFrame(
@@ -299,7 +445,13 @@ class Simulation(bytes: ByteArray) {
                 val aim = body.clViewAngles()
                 updateCamera(clientState.camera.copy(origin = origin, angles = angles, aim = aim))
                 recordCamera(time)
+                recordSnapshot(time)
             }
+            is WeaponAnimation ->
+                clientState =
+                    clientState.copy(
+                        viewModelAnimation = ViewModelAnimation(body.sequence, body.body, time)
+                    )
             is LegacyNetwork -> {
                 networkDecoder.legacyNetworkFrame(body.message.toByteArray(), ::onMessage)
                 refreshState()
@@ -319,6 +471,7 @@ class Simulation(bytes: ByteArray) {
                     )
                 )
                 recordCamera(time)
+                recordSnapshot(time)
             }
             is ClientData -> {
                 if (clientState.camera.fov != body.fov) {
@@ -362,12 +515,24 @@ class Simulation(bytes: ByteArray) {
                 clientState = clientState.copy(lightStyles = styles)
             }
             is SvcSetView -> clientState = clientState.copy(viewEntity = message.entity)
+            is SvcWeaponAnim ->
+                clientState =
+                    clientState.copy(
+                        viewModelAnimation =
+                            ViewModelAnimation(message.sequence, message.body, messageTime)
+                    )
             else -> Unit
         }
     }
 
     private fun updateMap(value: ByteString) {
         clientState = initialState(value.decodeToString())
+        snapshotSequence = -1L
+        snapshotServerTime = 0
+        snapshotTime = 0.0
+        gaitTracks = HashMap()
+        lastGaitTime = null
+        sequenceChanges = HashMap()
         recentCameras.clear()
         legacySimOrigin = Vector3.Zero.cpy()
         legacyViewHeight = 0f
@@ -412,6 +577,15 @@ class Simulation(bytes: ByteArray) {
         while (recentCameras.size > CAMERA_RECENT) recentCameras.removeFirst()
     }
 
+    private fun recordSnapshot(time: Double) {
+        val [sequence, serverTimeBits, _, _] = networkDecoder.latestSnapshot() ?: return
+        if (sequence != snapshotSequence || serverTimeBits != snapshotServerTime) {
+            snapshotSequence = sequence
+            snapshotServerTime = serverTimeBits
+            snapshotTime = time
+        }
+    }
+
     private fun cameraPath(
         before: CameraSample,
         after: CameraSample,
@@ -422,7 +596,7 @@ class Simulation(bytes: ByteArray) {
         val dy = after.camera.origin.y - before.camera.origin.y
         val dz = after.camera.origin.z - before.camera.origin.z
 
-        return dx * dx + dy * dy + dz * dz <= CAMERA_TELEPORT * CAMERA_TELEPORT
+        return dx * dx + dy * dy + dz * dz <= TELEPORT * TELEPORT
     }
 
     private fun lerp(
@@ -454,7 +628,9 @@ class Simulation(bytes: ByteArray) {
     }
 
     private fun refreshState() {
-        val entities = networkDecoder.latestSnapshot()?.entities ?: clientState.entities
+        val latest = networkDecoder.latestSnapshot()
+        val entities = latest?.entities ?: clientState.entities
+        updateSequenceChanges(entities, latest?.serverTimeBits)
         val players = networkDecoder.players
         val status = networkDecoder.status
         val chat = networkDecoder.chat
@@ -485,12 +661,67 @@ class Simulation(bytes: ByteArray) {
                 )
         }
     }
+
+    private fun updateSequenceChanges(
+        entities: List<EntityState>,
+        serverTimeBits: Int?,
+    ) {
+        val previous = clientState.entities.associateBy { it.number }
+        val heldAt = Float.fromBits(serverTimeBits ?: 0).toDouble()
+        val next = HashMap<Int, SequenceChange>()
+        for (entity in entities) {
+            val old = previous[entity.number] ?: continue
+
+            val modelIndex = entity.intField("modelindex")
+            if (old.intField("modelindex") != modelIndex) continue
+
+            val sequence = entity.intField("sequence")
+            val change =
+                if (old.intField("sequence") != sequence) {
+                    SequenceChange(
+                        sequence = old.intField("sequence"),
+                        frame = old.floatField("frame"),
+                        framerate = old.floatField("framerate"),
+                        animtime = old.floatField("animtime"),
+                        blending = List(2) { old.floatField("blending[$it]") },
+                        heldAt = heldAt,
+                        at = entity.floatField("animtime"),
+                    )
+                } else {
+                    sequenceChanges[entity.number]
+                }
+            if (change != null) next[entity.number] = change
+        }
+
+        sequenceChanges = next
+    }
 }
 
 private data class CameraSample(
     val time: Double,
     val camera: Camera,
     val viewEntity: Int,
+)
+
+private data class Checkpoint(
+    val time: Double,
+    val decoder: NetworkDecoder,
+    val frameReader: FrameReader.State,
+    val legacySimOrigin: Vector3,
+    val legacyViewHeight: Float,
+    val legacyPunchAngle: Vector3,
+    val clientState: ClientState,
+    val snapshotSequence: Long,
+    val snapshotServerTime: Int,
+    val snapshotTime: Double,
+    val gaitTracks: Map<Int, GaitTrack>,
+    val lastGaitTime: Double?,
+    val sequenceChanges: Map<Int, SequenceChange>,
+    val recentCameras: List<CameraSample>,
+    val position: Position?,
+    val reach: Double,
+    val exhausted: Boolean,
+    val stopped: SimulationException?,
 )
 
 /** Last applied group, session number and simulation time. */

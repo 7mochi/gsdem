@@ -11,14 +11,20 @@ import com.badlogic.gdx.math.Matrix4
 import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.Disposable
 import com.badlogic.gdx.utils.GdxRuntimeException
+import io.github.nanamochi.gsdem.gamedata.GameContent
 import io.github.nanamochi.gsdem.graphics.gl.Mesh
 import io.github.nanamochi.gsdem.graphics.gl.TextureCache
+import io.github.nanamochi.gsdem.graphics.model.ModelRenderer
+import io.github.nanamochi.gsdem.simulation.PresentedScene
+import kotlin.math.atan
 import kotlin.math.max
 import kotlin.math.pow
+import kotlin.math.tan
 
 internal class WorldRenderer(
     world: World,
     private val background: Color,
+    content: GameContent? = null,
 ) : Disposable {
     private val shaderProgram =
         ShaderProgram(
@@ -36,9 +42,11 @@ internal class WorldRenderer(
     private val gammaUniform = Gamma().uniform()
     private val textures = TextureCache()
     private val worldModels: List<Batch> = world.models.getOrNull(0).orEmpty()
+    private val brushModels: List<List<Batch>> = world.models
     private val mapTextures: List<Texture>
     private val lightmapTexture: Texture
     private val mesh: Mesh?
+    private val modelRenderer = content?.let { ModelRenderer(it, world.lightTree) }
     private val camera =
         PerspectiveCamera(
                 90f,
@@ -111,12 +119,11 @@ internal class WorldRenderer(
     fun render(
         width: Int,
         height: Int,
-        origin: Vector3,
-        angles: Vector3,
-        fov: Float,
+        scene: PresentedScene,
         styles: Map<Int, ByteArray>,
         time: Float,
     ) {
+        val [origin, angles, _, fov] = scene.camera
         val viewWidth = width.coerceAtLeast(1)
         val viewHeight = height.coerceAtLeast(1)
         if (
@@ -154,18 +161,62 @@ internal class WorldRenderer(
 
         lightmapTexture.bind(1)
         mesh?.bind()
-        for (batch in worldModels) {
-            mapTextures[batch.texture].bind(0)
-            mesh?.render(batch.first, batch.count)
+        for ([texture, first, count] in worldModels) {
+            mapTextures[texture].bind(0)
+            mesh?.render(first, count)
         }
+        for ([brushModel, brushOrigin, brushAngles] in brushes(scene)) {
+            val batches = brushModels.getOrNull(brushModel) ?: continue
+            shaderProgram.setUniformMatrix(
+                uniformModel,
+                entityMatrix(brushOrigin, brushAngles),
+            )
+            for ([texture, first, count] in batches) {
+                mapTextures[texture].bind(0)
+                mesh?.render(first, count)
+            }
+        }
+        shaderProgram.setUniformMatrix(uniformModel, identity)
         mesh?.unbind()
-
+        modelRenderer?.render(
+            camera.combined,
+            scene,
+            lightStyles,
+            gammaUniform,
+            origin,
+            angles,
+        )
         Gdx.gl20.glUseProgram(0)
         gl.glDisable(GL20.GL_DEPTH_TEST)
         gl.glDisable(GL20.GL_CULL_FACE)
         gl.glDisable(GL20.GL_BLEND)
         gl.glDepthMask(true)
         gl.glActiveTexture(GL20.GL_TEXTURE0)
+    }
+
+    private fun brushes(scene: PresentedScene): List<RenderBrush> {
+        val result = ArrayList<RenderBrush>()
+
+        for ([entity, origin, angles] in scene.entities) {
+            if (entity.number == 0 || entity.number == scene.viewEntity) continue
+            if ((entity.floatField("effects").toLong() and 128L) != 0L) continue
+
+            val modelIndex = entity.intField("modelindex")
+            val modelName = scene.modelNames[modelIndex]?.replace('\\', '/') ?: continue
+            if (!modelName.startsWith("*")) continue
+
+            val model = modelName.substring(1).toIntOrNull() ?: continue
+
+            result.add(
+                RenderBrush(
+                    model = model,
+                    origin = origin,
+                    angles = angles,
+                )
+            )
+        }
+
+        return result
     }
 
     fun resize(
@@ -183,6 +234,7 @@ internal class WorldRenderer(
         disposed = true
 
         mesh?.dispose()
+        modelRenderer?.dispose()
         textures.dispose()
         shaderProgram.dispose()
     }
@@ -207,7 +259,13 @@ internal class WorldRenderer(
         camera.direction.set(cp * cy, cp * sy, -sp)
         camera.up.set(cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp)
 
-        if (fov > 0f) camera.fieldOfView = fov.coerceIn(1f, 179f)
+        if (fov > 0f) {
+            val aspect =
+                camera.viewportWidth.coerceAtLeast(1f) / camera.viewportHeight.coerceAtLeast(1f)
+            val half = fov.coerceIn(1f, 179f) * 0.5f * MathUtils.degreesToRadians
+            val vertical = atan(tan(half) / aspect) * 2f
+            camera.fieldOfView = (vertical * MathUtils.radiansToDegrees).coerceIn(1f, 179f)
+        }
         camera.update()
     }
 
@@ -238,6 +296,21 @@ internal class WorldRenderer(
         return (clamped - 'a'.code) * 22f / 256f
     }
 }
+
+private fun entityMatrix(
+    origin: Vector3,
+    angles: Vector3,
+): Matrix4 {
+    val matrix = Matrix4().idt()
+    matrix.translate(origin.x, origin.y, origin.z)
+    matrix.rotate(Vector3.Z, angles.y)
+    matrix.rotate(Vector3.Y, -angles.x)
+    matrix.rotate(Vector3.X, angles.z)
+
+    return matrix
+}
+
+private data class RenderBrush(val model: Int, val origin: Vector3, val angles: Vector3)
 
 private data class Gamma(
     val gamma: Float = 2.5f,
