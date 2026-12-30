@@ -27,15 +27,16 @@ internal abstract class HudProfile(val scoreboardStyle: ScoreboardStyle) {
             style: ScoreboardStyle = ScoreboardStyle.Auto,
         ): HudProfile {
             val game = header.gameDirectory.trim().lowercase()
-            val ag = game == "ag"
+            // Older AG demos use "aghl" instead of "ag"
+            val ag = game == "ag" || game == "aghl"
             val resolved =
                 when (style) {
                     ScoreboardStyle.Auto -> if (ag) ScoreboardStyle.Ag else ScoreboardStyle.Hl
                     else -> style
                 }
-            return when (game) {
-                "ag" -> AgProfile(resolved)
-                "valve" -> HlProfile(resolved)
+            return when {
+                ag -> AgProfile(resolved)
+                game == "valve" -> HlProfile(resolved)
                 else -> DefaultProfile(resolved)
             }
         }

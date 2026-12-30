@@ -78,14 +78,16 @@ private fun Path.sourcesIn(
     options: ContentOptions,
     label: (String) -> String,
 ): List<ContentSource> {
-    val base = game.oneComponent("game folder")
+    val gameNames = gameFolders(game)
     val language = options.language?.oneComponent("language folder")
     val games = buildList {
-        add(base)
-        entryName(base)?.let { baseFolder ->
-            resolve(baseFolder).fallbackDir()?.let { fallback ->
-                val valid = fallback.oneComponent("fallback_dir")
-                if (none { it.equals(valid, ignoreCase = true) }) add(valid)
+        for (base in gameNames) {
+            add(base)
+            entryName(base)?.let { baseFolder ->
+                resolve(baseFolder).fallbackDir()?.let { fallback ->
+                    val valid = fallback.oneComponent("fallback_dir")
+                    if (none { it.equals(valid, ignoreCase = true) }) add(valid)
+                }
             }
         }
         if (none { it.equals(ENGINE_FALLBACK, ignoreCase = true) }) add(ENGINE_FALLBACK)
@@ -111,6 +113,12 @@ private fun Path.sourcesIn(
     }
 
     return sources
+}
+
+private fun gameFolders(game: String): List<String> {
+    val base = game.oneComponent("game folder")
+    // Older AG demos record "aghl"; AG installs use the "ag" folder.
+    return if (base.equals("aghl", ignoreCase = true)) listOf(base, "ag") else listOf(base)
 }
 
 private fun Path.findIn(parts: List<String>): Path? {
