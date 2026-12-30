@@ -116,6 +116,8 @@ class NetworkDecoder(private val protocol: Protocol) {
 
     internal fun modelNames(): Map<Int, String> = modelPaths
 
+    internal fun eventName(index: Int): String? = eventNames[index]
+
     fun networkFrame(sequence: Long, payload: ByteArray, onMessage: (ParsedMessage) -> Unit) {
         decodePayload(sequence, payload, onMessage)
     }
@@ -492,21 +494,29 @@ class NetworkDecoder(private val protocol: Protocol) {
     }
 
     private fun applyEvent(entry: EventEntry) {
-        applyEvent(entry.index, entry.args, entry.fireTime?.toFloat()?.div(100f))
+        applyEvent(
+            entry.index,
+            entry.args,
+            entry.fireTime?.toFloat()?.div(100f),
+            entry.packetIndex,
+        )
     }
 
     private fun applyEvent(
         index: Int,
         update: DeltaUpdate?,
         delay: Float?,
+        packetIndex: Int? = null,
     ) {
         val schema = schema("event_t")
-        val args =
+        val raw =
             if (schema != null && update != null) {
                 Delta().applyUpdate(schema, update).eventArgs(schema)
             } else {
                 EventArgs()
             }
+        val actor = packetIndex?.let { latestSnapshot()?.entities?.getOrNull(it)?.number }
+        val args = if (actor != null) raw.copy(entity = actor) else raw
         addEvent(
             GameEvent(
                 Float.fromBits(timeBits),
@@ -818,6 +828,7 @@ private fun Delta.eventArgs(schema: DeltaSchema): EventArgs {
         entity = int("entindex"),
         origin = Vector3(float("origin[0]"), float("origin[1]"), float("origin[2]")),
         angles = Vector3(float("angles[0]"), float("angles[1]"), float("angles[2]")),
+        velocity = Vector3(float("velocity[0]"), float("velocity[1]"), float("velocity[2]")),
         ducking = int("ducking"),
         fparam1 = float("fparam1"),
         fparam2 = float("fparam2"),

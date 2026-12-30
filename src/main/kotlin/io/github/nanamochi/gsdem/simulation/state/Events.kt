@@ -33,6 +33,7 @@ data class EventArgs(
     val entity: Int = 0,
     val origin: Vector3 = Vector3.Zero.cpy(),
     val angles: Vector3 = Vector3.Zero.cpy(),
+    val velocity: Vector3 = Vector3.Zero.cpy(),
     val ducking: Int = 0,
     val fparam1: Float = 0f,
     val fparam2: Float = 0f,
