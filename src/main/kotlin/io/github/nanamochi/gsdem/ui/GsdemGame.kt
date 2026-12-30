@@ -137,6 +137,7 @@ class GsdemGame(
                     localization = localization,
                     hudScale = settings.hudScale,
                     scoreboardStyle = settings.scoreboardStyle,
+                    fov = settings.fov,
                     onBack = ::showHome,
                 )
             )
@@ -172,6 +173,7 @@ class GsdemGame(
                     localization = localization,
                     hudScale = settings.hudScale,
                     scoreboardStyle = settings.scoreboardStyle,
+                    fov = settings.fov,
                     exportRequest = request,
                     exportSize = exportSize,
                     onExportFinished = ::finishExport,

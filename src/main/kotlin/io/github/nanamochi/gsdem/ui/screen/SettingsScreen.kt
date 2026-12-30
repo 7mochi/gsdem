@@ -1,6 +1,8 @@
 package io.github.nanamochi.gsdem.ui.screen
 
 import com.badlogic.gdx.scenes.scene2d.ui.*
+import io.github.nanamochi.gsdem.ui.FOV_MAX
+import io.github.nanamochi.gsdem.ui.FOV_MIN
 import io.github.nanamochi.gsdem.ui.GsdemGame
 import io.github.nanamochi.gsdem.ui.HUD_SCALE_MAX
 import io.github.nanamochi.gsdem.ui.HUD_SCALE_MIN
@@ -19,6 +21,7 @@ internal class SettingsScreen(game: GsdemGame) : BaseScreen(game) {
     private val folderField: TextField
     private val folderRows: Table
     private val hudScaleLabel: Label
+    private val fovLabel: Label
     private val errorLabel: Label
 
     init {
@@ -77,6 +80,18 @@ internal class SettingsScreen(game: GsdemGame) : BaseScreen(game) {
         hudScaleControls.add(hudScaleLabel).width(48f).right()
         content.add(Label(localization["settings.hudScale"], skin)).width(180f)
         content.add(hudScaleControls).growX().fillX().row()
+
+        fovLabel = Label("${game.settings.fov.roundToInt()}°", skin, "hint")
+        val fovSlider =
+            Slider(FOV_MIN, FOV_MAX, 1f, false, skin).apply {
+                value = game.settings.fov
+                onChange { changeFov(value.roundToInt()) }
+            }
+        val fovControls = Table()
+        fovControls.add(fovSlider).growX().minWidth(220f).padRight(8f)
+        fovControls.add(fovLabel).width(48f).right()
+        content.add(Label(localization["settings.fov"], skin)).width(180f)
+        content.add(fovControls).growX().fillX().row()
 
         val scoreboardStyleControls = Table()
         for (style in ScoreboardStyle.entries) {
@@ -242,6 +257,11 @@ internal class SettingsScreen(game: GsdemGame) : BaseScreen(game) {
     private fun changeHudScale(percent: Int) {
         hudScaleLabel.setText("$percent%")
         game.settings.hudScale = percent / 100f
+    }
+
+    private fun changeFov(degrees: Int) {
+        fovLabel.setText("$degrees°")
+        game.settings.fov = degrees.toFloat()
     }
 
     private fun changeScoreboardStyle(style: ScoreboardStyle) {

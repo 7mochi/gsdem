@@ -50,6 +50,7 @@ internal class ViewerScreen(
     private val localization: Localization,
     hudScale: Float = 1f,
     scoreboardStyle: ScoreboardStyle = ScoreboardStyle.Auto,
+    private val fov: Float = 90f,
     exportRequest: ExportRequest? = null,
     exportSize: Pair<Int, Int>? = null,
     private val onExportFinished: ((Throwable?) -> Unit)? = null,
@@ -365,11 +366,12 @@ internal class ViewerScreen(
     ) {
         val state = simulation.state
         val scene = simulation.presentedScene(time)
-        val camera = scene.camera
+        val camera = scene.camera.copy(fov = fov)
+        val presented = scene.copy(camera = camera)
         renderer.render(
             width = width,
             height = height,
-            scene = scene,
+            scene = presented,
             styles = state.lightStyles,
             time = simulation.serverTime,
         )
