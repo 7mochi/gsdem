@@ -82,9 +82,8 @@ internal class Effects(private val state: EffectState = EffectState()) {
 
     fun lights(time: Double): List<DynamicLight> {
         val out = ArrayList<DynamicLight>()
-        for (timed in state.lights) {
-            val [light, born, die, decay] = timed
-            if (time < born || time >= die) continue
+        for ([light, born, die, decay] in state.lights) {
+            if (time !in born..<die) continue
 
             val radius = light.radius - decay * (time - born).toFloat()
             if (radius > 0f) {
@@ -534,6 +533,47 @@ internal class Effects(private val state: EffectState = EffectState()) {
         val dt = lastStep?.let { (time - it).coerceIn(0.0, 1.0).toFloat() } ?: 0f
         lastStep = time
         state.sprites.removeAll { it.expired(time) }
+        for (index in state.sprites.indices) {
+            val sprite = state.sprites[index]
+            if (!sprite.collides || sprite.born > time) continue
+
+            val velocity = Vector3(sprite.velocity)
+            val pull = -dt * GRAVITY
+            val from = sprite.origin
+            val next = Vector3(from).add(Vector3(velocity).scl(dt))
+            var origin = next
+
+            var collides = true
+            var gravity = true
+            val hit = activeHull?.trace(from, next)?.takeIf { [fraction] -> fraction < 1f }
+            if (hit != null) {
+                val [fraction, _, normal, _, _] = hit
+                origin = Vector3(from).add(Vector3(velocity).scl(fraction * dt))
+
+                var damp = 0.5f
+                if (normal.z > 0.9f && velocity.z <= 0f && velocity.z >= pull * 3f) {
+                    damp = 0f
+                    collides = false
+                    gravity = false
+                }
+
+                if (damp != 0f) {
+                    val projection = velocity.dot(normal)
+                    velocity.sub(Vector3(normal).scl(2f * projection)).scl(damp)
+                } else {
+                    velocity.setZero()
+                }
+            }
+            if (gravity) velocity.z += pull * 0.5f
+
+            state.sprites[index] =
+                sprite.copy(
+                    origin = origin,
+                    velocity = velocity,
+                    gravity = if (gravity) sprite.gravity else 0f,
+                    collides = collides,
+                )
+        }
         state.beams.removeAll { it.expired(time) }
         state.streaks.removeAll { it.expired(time) }
         for (index in state.streaks.indices) {
@@ -1053,6 +1093,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                 alpha = brightness.coerceIn(0f, 1f),
                 additive = true,
                 fadeDuration = 2f,
+                glow = true,
             )
         )
     }
@@ -1119,6 +1160,9 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     gravity = 400f,
                     randomFrame = true,
                     fadeDuration = 2f,
+                    glow = true,
+                    collides = true,
+                    stepped = true,
                 )
             )
         }

@@ -106,6 +106,9 @@ data class SpriteEffect(
     val fadeOut: Boolean = false,
     val randomFrame: Boolean = false,
     val fadeDuration: Float = 0f,
+    val glow: Boolean = false,
+    val collides: Boolean = false,
+    val stepped: Boolean = false,
 ) {
     fun expired(time: Double): Boolean = born + life + fadeDuration < time
 }

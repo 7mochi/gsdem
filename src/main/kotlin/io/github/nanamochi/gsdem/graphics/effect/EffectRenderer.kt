@@ -13,6 +13,7 @@ import io.github.nanamochi.gsdem.gamedata.formats.Spr
 import io.github.nanamochi.gsdem.graphics.gl.Mesh
 import io.github.nanamochi.gsdem.graphics.gl.TextureCache
 import io.github.nanamochi.gsdem.graphics.gl.TextureImage
+import io.github.nanamochi.gsdem.simulation.Hull
 import io.github.nanamochi.gsdem.simulation.PresentedScene
 import io.github.nanamochi.gsdem.simulation.state.BeamEffect
 import io.github.nanamochi.gsdem.simulation.state.SpriteEffect
@@ -29,7 +30,10 @@ private const val FLOATS_PER_VERTEX = 9
 private const val BEAM_TEXTURE_LENGTH = 100f
 
 /** Draws temporary sprites, beams and trails over the world. */
-internal class EffectRenderer(private val content: GameContent) : Disposable {
+internal class EffectRenderer(
+    private val content: GameContent,
+    private val hull: Hull? = null,
+) : Disposable {
     private val shaderProgram =
         ShaderProgram(
             Gdx.files.internal("shaders/effect.vert").readString(),
@@ -92,7 +96,7 @@ internal class EffectRenderer(private val content: GameContent) : Disposable {
             addFlash(batches, flash, right, up)
         }
         for (sprite in scene.sprites) {
-            addSprite(batches, sprite, scene.time, right, up)
+            addSprite(batches, sprite, scene.time, eyeOrigin, right, up)
         }
         for (beam in scene.beams) {
             addBeam(batches, beam, scene.time, eyeOrigin, right, guns)
@@ -125,6 +129,7 @@ internal class EffectRenderer(private val content: GameContent) : Disposable {
             }
             mesh.updateVertices(vertexBuffer)
             mesh.bind()
+            gl.glDepthFunc(if (key.depthAlways) GL20.GL_ALWAYS else GL20.GL_LEQUAL)
             gl.glBlendFunc(
                 GL20.GL_SRC_ALPHA,
                 if (key.additive) GL20.GL_ONE else GL20.GL_ONE_MINUS_SRC_ALPHA,
@@ -176,6 +181,7 @@ internal class EffectRenderer(private val content: GameContent) : Disposable {
         batches: MutableMap<BatchKey, Batch>,
         effect: SpriteEffect,
         time: Double,
+        eye: Vector3,
         right: Vector3,
         up: Vector3,
     ) {
@@ -197,12 +203,17 @@ internal class EffectRenderer(private val content: GameContent) : Disposable {
         val frame = data.frames[frameIndex]
         val scale = if (effect.scale > 0f) effect.scale else 1f
         val position =
-            Vector3(effect.origin)
-                .add(
-                    effect.velocity.x * age,
-                    effect.velocity.y * age,
-                    effect.velocity.z * age - 0.5f * effect.gravity * age * age,
-                )
+            if (effect.stepped) {
+                Vector3(effect.origin)
+            } else {
+                Vector3(effect.origin)
+                    .add(
+                        effect.velocity.x * age,
+                        effect.velocity.y * age,
+                        effect.velocity.z * age - 0.5f * effect.gravity * age * age,
+                    )
+            }
+        if (effect.glow && hiddenGlow(hull, eye, position)) return
         val left = frame.originX * scale
         val rightX = (frame.originX + frame.width) * scale
 
@@ -221,7 +232,8 @@ internal class EffectRenderer(private val content: GameContent) : Disposable {
             }
 
         val color = floatArrayOf(tint.x, tint.y, tint.z, alpha)
-        val batch = batch(batches, frame, effect.additive, repeat = false)
+        val batch =
+            batch(batches, frame, effect.additive, repeat = false, depthAlways = effect.glow)
 
         addQuad(
             batch.vertices,
@@ -380,10 +392,18 @@ internal class EffectRenderer(private val content: GameContent) : Disposable {
         frame: SpriteFrame,
         additive: Boolean,
         repeat: Boolean,
+        depthAlways: Boolean = false,
     ): Batch {
         val texture = texture(frame, repeat)
 
-        return batches.getOrPut(BatchKey(texture, additive)) { Batch(texture) }
+        return batches.getOrPut(BatchKey(texture, additive, depthAlways)) { Batch(texture) }
+    }
+
+    private fun hiddenGlow(hull: Hull?, eye: Vector3, at: Vector3): Boolean {
+        if (hull == null) return false
+        val trace = hull.trace(eye, at)
+
+        return (1f - trace.fraction) * at.dst(eye) > 8f
     }
 
     private fun texture(
@@ -631,7 +651,11 @@ internal data class RenderFlash(
     val born: Double,
 )
 
-private data class BatchKey(val texture: Texture, val additive: Boolean)
+private data class BatchKey(
+    val texture: Texture,
+    val additive: Boolean,
+    val depthAlways: Boolean,
+)
 
 private class Batch(val texture: Texture) {
     val vertices = ArrayList<Float>()

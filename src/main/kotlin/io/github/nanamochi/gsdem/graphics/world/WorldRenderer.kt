@@ -92,7 +92,7 @@ internal class WorldRenderer(
     private val lightTree = world.lightTree
     val hull = world.hull
     private val modelRenderer = content?.let { ModelRenderer(it, lightTree) }
-    private val effectRenderer = content?.let { EffectRenderer(it) }
+    private val effectRenderer = content?.let { EffectRenderer(it, hull) }
     private val camera =
         PerspectiveCamera(
                 90f,
