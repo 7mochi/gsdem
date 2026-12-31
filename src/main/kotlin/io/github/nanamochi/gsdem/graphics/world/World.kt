@@ -278,9 +278,20 @@ internal class World(
         size: FloatArray,
     ): FloatArray {
         val list = surfaces.getOrNull(model) ?: return FloatArray(0)
+        val reach = max(size[0], size[1]) * 0.5f
         var total = 0
         val parts = ArrayList<FloatArray>()
         for (surface in list) {
+            if (
+                centre.x < surface.minimum.x - reach - DECAL_DISTANCE ||
+                    centre.x > surface.maximum.x + reach + DECAL_DISTANCE ||
+                    centre.y < surface.minimum.y - reach - DECAL_DISTANCE ||
+                    centre.y > surface.maximum.y + reach + DECAL_DISTANCE ||
+                    centre.z < surface.minimum.z - reach - DECAL_DISTANCE ||
+                    centre.z > surface.maximum.z + reach + DECAL_DISTANCE
+            ) {
+                continue
+            }
             val part = surface.decal(centre, size, atlasHeight)
             if (part.isNotEmpty()) {
                 parts.add(part)
@@ -484,6 +495,28 @@ private data class WorldSurface(
     val styleStep: Float,
     val styles: FloatArray,
 ) {
+    val minimum: Vector3
+    val maximum: Vector3
+
+    init {
+        var minX = Float.POSITIVE_INFINITY
+        var minY = Float.POSITIVE_INFINITY
+        var minZ = Float.POSITIVE_INFINITY
+        var maxX = Float.NEGATIVE_INFINITY
+        var maxY = Float.NEGATIVE_INFINITY
+        var maxZ = Float.NEGATIVE_INFINITY
+        for (point in points) {
+            if (point.x < minX) minX = point.x
+            if (point.y < minY) minY = point.y
+            if (point.z < minZ) minZ = point.z
+            if (point.x > maxX) maxX = point.x
+            if (point.y > maxY) maxY = point.y
+            if (point.z > maxZ) maxZ = point.z
+        }
+        minimum = Vector3(minX, minY, minZ)
+        maximum = Vector3(maxX, maxY, maxZ)
+    }
+
     fun decal(
         centre: Vector3,
         size: FloatArray,

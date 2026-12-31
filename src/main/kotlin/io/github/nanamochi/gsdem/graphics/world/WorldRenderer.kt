@@ -109,6 +109,10 @@ internal class WorldRenderer(
     private var decalMesh: Mesh? = null
     private var decalRevision: Long = -1L
     private val decalBatches = ArrayList<DecalBatch>()
+    private val decalGeometries = HashMap<Long, DecalGeometry>()
+    private val decalOrder = ArrayList<Long>()
+    private val decalChunks = ArrayList<FloatArray>()
+    private var decalVertexCount = 0
     private val lightTree = world.lightTree
     val hull = world.hull
     private val modelRenderer = content?.let { ModelRenderer(it, lightTree) }
@@ -342,50 +346,74 @@ internal class WorldRenderer(
 
     private fun rebuildDecals(scene: PresentedScene) {
         decalRevision = scene.decalRevision
-        decalMesh?.dispose()
-        decalMesh = null
-        decalBatches.clear()
+        for ([id, number, name, model, _, origin, _] in scene.decals) {
+            if (decalGeometries.containsKey(id)) continue
 
-        val chunks = ArrayList<FloatArray>()
-        var vertexCount = 0
-        for ([_, number, name, model, _, origin, _] in scene.decals) {
             val index = if (name != null) decalNames[name.lowercase()] ?: continue else number
-            val [_, width, height] = decalImage(index) ?: continue
+            val image = decalImage(index) ?: continue
             val modelIndex = model ?: 0
-            val size = floatArrayOf(width.toFloat(), height.toFloat())
-            val vertices = world.decal(modelIndex, origin, size)
-            val count = vertices.size / WORLD_VERTEX_FLOATS
+            val vertices =
+                world.decal(
+                    modelIndex,
+                    origin,
+                    floatArrayOf(image.width.toFloat(), image.height.toFloat()),
+                )
+            decalGeometries[id] = DecalGeometry(modelIndex, index, vertices)
+        }
+        val alive = scene.decals.mapTo(HashSet()) { it.id }
+        decalGeometries.keys.retainAll(alive)
+
+        val ids = scene.decals.map { it.id }
+        val onlyAdded =
+            decalMesh != null &&
+                decalOrder.size <= ids.size &&
+                ids.subList(0, decalOrder.size) == decalOrder
+        if (!onlyAdded) {
+            decalOrder.clear()
+            decalChunks.clear()
+            decalBatches.clear()
+            decalVertexCount = 0
+        }
+        val start = decalOrder.size
+        for (index in start until ids.size) {
+            val id = ids[index]
+            decalOrder.add(id)
+            val geometry = decalGeometries[id] ?: continue
+            val count = geometry.vertices.size / WORLD_VERTEX_FLOATS
             if (count == 0) continue
 
-            val first = vertexCount
-            chunks.add(vertices)
-            vertexCount += count
+            val first = decalVertexCount
+            decalChunks.add(geometry.vertices)
+            decalVertexCount += count
             val last = decalBatches.lastOrNull()
-            if (last != null && last.model == modelIndex && last.texture == index) {
+            if (last != null && last.model == geometry.model && last.texture == geometry.texture) {
                 decalBatches[decalBatches.lastIndex] = last.copy(count = last.count + count)
             } else {
                 decalBatches.add(
                     DecalBatch(
-                        model = modelIndex,
-                        texture = index,
+                        model = geometry.model,
+                        texture = geometry.texture,
                         first = first,
                         count = count,
                     )
                 )
             }
         }
-        if (vertexCount == 0) return
 
-        val vertices = FloatArray(vertexCount * WORLD_VERTEX_FLOATS)
+        decalMesh?.dispose()
+        decalMesh = null
+        if (decalVertexCount == 0) return
+
+        val vertices = FloatArray(decalVertexCount * WORLD_VERTEX_FLOATS)
         var offset = 0
-        for (chunk in chunks) {
+        for (chunk in decalChunks) {
             chunk.copyInto(vertices, offset)
             offset += chunk.size
         }
         decalMesh =
             Mesh(
                 vertices = vertices,
-                indices = IntArray(vertexCount) { it },
+                indices = IntArray(decalVertexCount) { it },
                 program = decalShaderProgram,
                 strideBytes = WORLD_VERTEX_FLOATS * 4,
                 attributes = worldAttributes,
@@ -669,6 +697,12 @@ private fun skyVertices(): FloatArray {
 
     return out
 }
+
+private data class DecalGeometry(
+    val model: Int,
+    val texture: Int,
+    val vertices: FloatArray,
+)
 
 private data class DecalBatch(
     val model: Int,
