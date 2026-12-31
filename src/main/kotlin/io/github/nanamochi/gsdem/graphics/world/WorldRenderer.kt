@@ -12,6 +12,7 @@ import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.Disposable
 import com.badlogic.gdx.utils.GdxRuntimeException
 import io.github.nanamochi.gsdem.gamedata.GameContent
+import io.github.nanamochi.gsdem.gamedata.formats.Tga
 import io.github.nanamochi.gsdem.gamedata.formats.Wad
 import io.github.nanamochi.gsdem.graphics.effect.EffectRenderer
 import io.github.nanamochi.gsdem.graphics.gl.Mesh
@@ -26,6 +27,16 @@ import kotlin.math.pow
 import kotlin.math.tan
 
 private const val MOST_LIGHTS = 32
+private val SKY_FACES = listOf("rt", "lf", "bk", "ft", "up", "dn")
+private val SKY_AXES =
+    arrayOf(
+        intArrayOf(3, -1, 2),
+        intArrayOf(-3, 1, 2),
+        intArrayOf(1, 3, 2),
+        intArrayOf(-1, -3, 2),
+        intArrayOf(-2, -1, 3),
+        intArrayOf(2, -1, -3),
+    )
 
 internal class WorldRenderer(
     private val world: World,
@@ -41,6 +52,11 @@ internal class WorldRenderer(
         ShaderProgram(
             Gdx.files.internal("shaders/world.vert").readString(),
             Gdx.files.internal("shaders/decal.frag").readString(),
+        )
+    private val skyShaderProgram =
+        ShaderProgram(
+            Gdx.files.internal("shaders/sky.vert").readString(),
+            Gdx.files.internal("shaders/sky.frag").readString(),
         )
     private val uniformViewProjection: Int
     private val uniformModel: Int
@@ -61,6 +77,8 @@ internal class WorldRenderer(
     private val uniformDecalLightParams: Int
     private val uniformDecalLightCount: Int
     private val uniformDecalLights: Int
+    private val uniformSkyViewProjection: Int
+    private val uniformSkyTexture: Int
     private val gammaUniform = Gamma().uniform()
     private val lightUniforms = FloatArray(2 * MOST_LIGHTS * 4)
     private var lightCount = 0
@@ -79,6 +97,8 @@ internal class WorldRenderer(
     private val mapTextures: List<Texture>
     private val lightmapTexture: Texture
     private val mesh: Mesh?
+    private val skyTextures: List<Texture>
+    private val skyMesh: Mesh?
     private val decalWad = runCatching {
         content?.read("decals.wad")
     }
@@ -119,6 +139,12 @@ internal class WorldRenderer(
             decalShaderProgram.dispose()
             throw GdxRuntimeException("Failed to compile decal shader: ${decalShaderProgram.log}")
         }
+        if (!skyShaderProgram.isCompiled) {
+            shaderProgram.dispose()
+            decalShaderProgram.dispose()
+            skyShaderProgram.dispose()
+            throw GdxRuntimeException("Failed to compile sky shader: ${skyShaderProgram.log}")
+        }
 
         uniformViewProjection = shaderProgram.fetchUniformLocation("u_viewProjection", false)
         uniformModel = shaderProgram.fetchUniformLocation("u_model", false)
@@ -140,6 +166,8 @@ internal class WorldRenderer(
         uniformDecalLightParams = decalShaderProgram.fetchUniformLocation("u_lightParams", false)
         uniformDecalLightCount = decalShaderProgram.fetchUniformLocation("u_lightCount", false)
         uniformDecalLights = decalShaderProgram.fetchUniformLocation("u_lights[0]", false)
+        uniformSkyViewProjection = skyShaderProgram.fetchUniformLocation("u_viewProjection", false)
+        uniformSkyTexture = skyShaderProgram.fetchUniformLocation("u_texture", false)
         decalWad?.entries?.forEachIndexed { index, entry ->
             val name = entry.name.lowercase()
             if (name !in decalNames) decalNames[name] = index
@@ -150,7 +178,7 @@ internal class WorldRenderer(
                 textures.get(
                     key = image.key,
                     image = image,
-                    mipmaps = true,
+                    mipmaps = false,
                     wrap = Texture.TextureWrap.Repeat,
                 )
             }
@@ -169,6 +197,31 @@ internal class WorldRenderer(
                     program = shaderProgram,
                     strideBytes = WORLD_VERTEX_FLOATS * 4,
                     attributes = worldAttributes,
+                )
+            } else {
+                null
+            }
+        val skyImages = content?.let { loadSky(it, world.skyName) }.orEmpty()
+        skyTextures = skyImages.map { image ->
+            textures.get(
+                key = image.key,
+                image = image,
+                mipmaps = false,
+                wrap = Texture.TextureWrap.ClampToEdge,
+            )
+        }
+        skyMesh =
+            if (skyImages.size == SKY_FACES.size) {
+                Mesh(
+                    vertices = skyVertices(),
+                    indices = IntArray(skyImages.size * 6) { it },
+                    program = skyShaderProgram,
+                    strideBytes = 5 * 4,
+                    attributes =
+                        listOf(
+                            Mesh.Attribute("a_position", 3, 0),
+                            Mesh.Attribute("a_uv", 2, 12),
+                        ),
                 )
             } else {
                 null
@@ -242,6 +295,8 @@ internal class WorldRenderer(
         shaderProgram.setUniformMatrix(uniformModel, identity)
         mesh?.unbind()
         drawDecals(scene)
+        drawSky()
+        gl.glEnable(GL20.GL_CULL_FACE)
         modelRenderer?.render(
             camera.combined,
             scene,
@@ -402,13 +457,13 @@ internal class WorldRenderer(
             texture.bind(0)
             mesh.render(first, count)
         }
-        for (brush in brushes(scene)) {
+        for ([brushModel, brushOrigin, brushAngles] in brushes(scene)) {
             decalShaderProgram.setUniformMatrix(
                 uniformDecalModel,
-                entityMatrix(brush.origin, brush.angles),
+                entityMatrix(brushOrigin, brushAngles),
             )
             for ([model, textureIndex, first, count] in decalBatches) {
-                if (model != brush.model) continue
+                if (model != brushModel) continue
                 val texture = decalImage(textureIndex)?.texture ?: continue
                 texture.bind(0)
                 mesh.render(first, count)
@@ -419,6 +474,46 @@ internal class WorldRenderer(
         gl.glDepthMask(true)
         gl.glEnable(GL20.GL_CULL_FACE)
         gl.glDisable(GL20.GL_BLEND)
+    }
+
+    private fun drawSky() {
+        val mesh = skyMesh ?: return
+
+        val gl = Gdx.gl
+        skyShaderProgram.bind()
+        skyShaderProgram.setUniformMatrix(uniformSkyViewProjection, camera.combined)
+        skyShaderProgram.setUniformi(uniformSkyTexture, 0)
+
+        gl.glEnable(GL20.GL_DEPTH_TEST)
+        gl.glDepthFunc(GL20.GL_LEQUAL)
+        gl.glDepthMask(false)
+        gl.glDisable(GL20.GL_CULL_FACE)
+        gl.glDisable(GL20.GL_BLEND)
+
+        mesh.bind()
+        for (index in skyTextures.indices) {
+            skyTextures[index].bind(0)
+            mesh.render(index * 6, 6)
+        }
+        mesh.unbind()
+
+        gl.glDepthMask(true)
+    }
+
+    private fun loadSky(
+        content: GameContent,
+        name: String,
+    ): List<TextureImage>? {
+        val faces = ArrayList<TextureImage>(SKY_FACES.size)
+        for (suffix in SKY_FACES) {
+            val bytes =
+                runCatching { content.read("gfx/env/${name.lowercase()}$suffix.tga") }.getOrNull()
+                    ?: return null
+            val image = runCatching { Tga(bytes) }.getOrNull() ?: return null
+            faces.add(TextureImage("sky/$name/$suffix", image.width, image.height, image.rgba))
+        }
+
+        return faces
     }
 
     fun resize(
@@ -437,11 +532,13 @@ internal class WorldRenderer(
 
         mesh?.dispose()
         decalMesh?.dispose()
+        skyMesh?.dispose()
         modelRenderer?.dispose()
         effectRenderer?.dispose()
         textures.dispose()
         shaderProgram.dispose()
         decalShaderProgram.dispose()
+        skyShaderProgram.dispose()
     }
 
     private fun applyCamera(
@@ -496,15 +593,15 @@ internal class WorldRenderer(
         val active = lights.filter { !it.modelsOnly }.sortedBy { it.origin.dst2(eye) }
         lightCount = active.size.coerceAtMost(MOST_LIGHTS)
         for (slot in 0 until lightCount) {
-            val light = active[slot]
+            val [origin, radius, color, _] = active[slot]
             val at = 2 * slot * 4
-            lightUniforms[at] = light.origin.x
-            lightUniforms[at + 1] = light.origin.y
-            lightUniforms[at + 2] = light.origin.z
-            lightUniforms[at + 3] = light.radius
-            lightUniforms[at + 4] = light.color.x / 256f
-            lightUniforms[at + 5] = light.color.y / 256f
-            lightUniforms[at + 6] = light.color.z / 256f
+            lightUniforms[at] = origin.x
+            lightUniforms[at + 1] = origin.y
+            lightUniforms[at + 2] = origin.z
+            lightUniforms[at + 3] = radius
+            lightUniforms[at + 4] = color.x / 256f
+            lightUniforms[at + 5] = color.y / 256f
+            lightUniforms[at + 6] = color.z / 256f
             lightUniforms[at + 7] = 0f
         }
     }
@@ -536,6 +633,42 @@ private fun entityMatrix(
 }
 
 private data class RenderBrush(val model: Int, val origin: Vector3, val angles: Vector3)
+
+private fun skyVertices(): FloatArray {
+    val corners =
+        arrayOf(
+            -1f to -1f,
+            -1f to 1f,
+            1f to 1f,
+            1f to -1f,
+        )
+    val triangles = intArrayOf(0, 1, 2, 0, 2, 3)
+    val out = FloatArray(SKY_AXES.size * triangles.size * 5)
+    var at = 0
+    for (axis in SKY_AXES) {
+        val quad = Array(4) { FloatArray(5) }
+        for ([index, corner] in corners.withIndex()) {
+            val [s, t] = corner
+            val base = floatArrayOf(s, t, 1f)
+            val direction =
+                FloatArray(3) { k ->
+                    val selector = axis[k]
+                    if (selector < 0) -base[-selector - 1] else base[selector - 1]
+                }
+            quad[index][0] = direction[0]
+            quad[index][1] = direction[1]
+            quad[index][2] = direction[2]
+            quad[index][3] = (s + 1f) / 2f
+            quad[index][4] = 1f - (t + 1f) / 2f
+        }
+        for (index in triangles) {
+            quad[index].copyInto(out, at)
+            at += 5
+        }
+    }
+
+    return out
+}
 
 private data class DecalBatch(
     val model: Int,

@@ -529,7 +529,7 @@ internal class ModelRenderer(
                     textures.get(
                         key = image.key,
                         image = image,
-                        mipmaps = true,
+                        mipmaps = false,
                         wrap = Texture.TextureWrap.Repeat,
                     )
                 }

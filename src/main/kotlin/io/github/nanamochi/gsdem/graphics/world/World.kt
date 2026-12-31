@@ -31,6 +31,7 @@ internal class World(
     val missingTextures: List<String>
     val lightTree: LightTree = LightTree(bsp)
     val hull: Hull
+    val skyName: String
     private val atlasHeight: Int
     private val surfaces: List<MutableList<WorldSurface>>
 
@@ -42,6 +43,13 @@ internal class World(
                     .orEmpty()
             )
         hull = buildHull(bsp, materials)
+        skyName =
+            bsp.entities
+                .firstOrNull { it.properties["classname"] == "worldspawn" }
+                ?.properties
+                ?.get("skyname")
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() } ?: "desert"
         val bspTextures = bsp.loadTextures(content)
         val lightmaps = bsp.loadLightmaps()
         val textures = ArrayList<TextureImage>()
