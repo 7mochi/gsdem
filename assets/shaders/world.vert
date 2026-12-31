@@ -15,9 +15,12 @@ out vec2 v_lightmapUv;
 flat out float v_styleStep;
 flat out vec4 v_styles;
 flat out float v_flags;
+out vec3 v_world;
 
 void main() {
-    gl_Position = u_viewProjection * u_model * vec4(a_position, 1.0);
+    vec4 world = u_model * vec4(a_position, 1.0);
+    gl_Position = u_viewProjection * world;
+    v_world = world.xyz;
     v_uv = a_uv;
     v_lightmapUv = a_lightmapUv;
     v_styleStep = a_styleStep;

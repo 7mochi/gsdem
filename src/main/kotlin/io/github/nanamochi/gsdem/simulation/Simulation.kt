@@ -20,6 +20,7 @@ import io.github.nanamochi.gsdem.dem.message.types.ParsedMessage
 import io.github.nanamochi.gsdem.dem.protocol.Protocols
 import io.github.nanamochi.gsdem.simulation.state.Camera
 import io.github.nanamochi.gsdem.simulation.state.ClientState
+import io.github.nanamochi.gsdem.simulation.state.DynamicLight
 import io.github.nanamochi.gsdem.simulation.state.EffectState
 import io.github.nanamochi.gsdem.simulation.state.EntityState
 import io.github.nanamochi.gsdem.simulation.state.EventSource
@@ -36,6 +37,8 @@ import io.github.nanamochi.gsdem.simulation.state.ViewModelAnimation
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.TreeMap
+import kotlin.math.cos
+import kotlin.math.sin
 import kotlin.math.truncate
 import kotlinx.io.bytestring.ByteString
 import kotlinx.io.bytestring.decodeToString
@@ -45,6 +48,17 @@ private const val CHECKPOINT_INTERVAL = 10.0
 private const val INTERPOLATION = 0.1
 private const val TELEPORT = 128f
 private const val CAMERA_RECENT = 64
+private const val EF_MUZZLEFLASH = 2
+private const val EF_BRIGHTLIGHT = 4
+private const val EF_DIMLIGHT = 8
+private const val EF_LIGHT = 64
+private const val MUZZLE_LIGHT = 0.1
+private const val MUZZLE_RADIUS = 200f
+private const val MUZZLE_AHEAD = 18f
+private const val LIGHT_RAISE = 16f
+private const val BRIGHTLIGHT_RADIUS = 400f
+private const val DIMLIGHT_RADIUS = 200f
+private const val ENTITY_LIGHT_RADIUS = 200f
 
 /** Sequential simulation of one demo. Moving back restarts from the first group. */
 class Simulation(bytes: ByteArray) {
@@ -61,6 +75,7 @@ class Simulation(bytes: ByteArray) {
     private var exhausted = false
     private var stoppedState: SimulationException? = null
     private var legacySimOrigin = Vector3.Zero.cpy()
+    private var playerOrigin = Vector3.Zero.cpy()
     private var legacyViewHeight = 0f
     private var legacyPunchAngle = Vector3.Zero.cpy()
     private var clientState = initialState()
@@ -209,9 +224,77 @@ class Simulation(bytes: ByteArray) {
             trails = effects.trails,
             streaks = effects.streaks,
             shells = effects.shells,
+            lights = dynamicLights(clientTime, entities, effects.lights(seconds)),
             decals = effects.decals,
             decalRevision = effects.decalRevision,
         )
+    }
+
+    private fun dynamicLights(
+        clientTime: Float,
+        entities: List<PresentedEntity>,
+        messageLights: List<DynamicLight>,
+    ): List<DynamicLight> {
+        val lights = ArrayList<DynamicLight>(messageLights)
+        val since = clientTime.toDouble() - Float.fromBits(snapshotServerTime).toDouble()
+        val local = localEntity()
+        for (presented in entities) {
+            val entity = presented.entity
+            val number = entity.number
+            if (number == 0) continue
+            val flags = entity.intField("effects")
+            if (flags == 0) continue
+            val origin = if (number == local) playerOrigin.cpy() else entity.origin()
+            val raised = Vector3(origin.x, origin.y, origin.z + LIGHT_RAISE)
+            val color = Vector3(255f, 255f, 255f)
+            if ((flags and EF_MUZZLEFLASH) != 0 && since < MUZZLE_LIGHT) {
+                val yaw = Math.toRadians(entity.angles().y.toDouble())
+                lights.add(
+                    DynamicLight(
+                        origin =
+                            Vector3(
+                                raised.x + (cos(yaw) * MUZZLE_AHEAD).toFloat(),
+                                raised.y + (sin(yaw) * MUZZLE_AHEAD).toFloat(),
+                                raised.z,
+                            ),
+                        radius = MUZZLE_RADIUS,
+                        color = color.cpy(),
+                        modelsOnly = false,
+                    )
+                )
+            }
+            if ((flags and EF_BRIGHTLIGHT) != 0) {
+                lights.add(
+                    DynamicLight(
+                        raised.cpy(),
+                        BRIGHTLIGHT_RADIUS,
+                        color.cpy(),
+                        modelsOnly = false,
+                    )
+                )
+            }
+            if ((flags and EF_DIMLIGHT) != 0) {
+                lights.add(
+                    DynamicLight(
+                        raised.cpy(),
+                        DIMLIGHT_RADIUS,
+                        color.cpy(),
+                        modelsOnly = false,
+                    )
+                )
+            }
+            if ((flags and EF_LIGHT) != 0) {
+                lights.add(
+                    DynamicLight(
+                        origin,
+                        ENTITY_LIGHT_RADIUS,
+                        color.cpy(),
+                        modelsOnly = false,
+                    )
+                )
+            }
+        }
+        return lights
     }
 
     private fun clientTime(time: Double): Float = serverTime + (time - snapshotTime).toFloat()
@@ -306,6 +389,7 @@ class Simulation(bytes: ByteArray) {
         exhausted = false
         stoppedState = null
         legacySimOrigin = Vector3.Zero.cpy()
+        playerOrigin = Vector3.Zero.cpy()
         legacyViewHeight = 0f
         legacyPunchAngle = Vector3.Zero.cpy()
         clientState = initialState()
@@ -414,6 +498,7 @@ class Simulation(bytes: ByteArray) {
         frameReader.restore(checkpoint.frameReader)
         networkDecoder = checkpoint.decoder.copy()
         legacySimOrigin = checkpoint.legacySimOrigin.cpy()
+        playerOrigin = checkpoint.playerOrigin.cpy()
         legacyViewHeight = checkpoint.legacyViewHeight
         legacyPunchAngle = checkpoint.legacyPunchAngle.cpy()
         clientState = checkpoint.clientState
@@ -440,6 +525,7 @@ class Simulation(bytes: ByteArray) {
             decoder = networkDecoder.copy(),
             frameReader = frameReader.state(),
             legacySimOrigin = legacySimOrigin.cpy(),
+            playerOrigin = playerOrigin.cpy(),
             legacyViewHeight = legacyViewHeight,
             legacyPunchAngle = legacyPunchAngle.cpy(),
             clientState = clientState,
@@ -476,6 +562,7 @@ class Simulation(bytes: ByteArray) {
                 val origin = body.viewOrg()
                 val angles = body.viewAngles()
                 val aim = body.clViewAngles()
+                playerOrigin = body.simOrg().cpy()
                 updateCamera(clientState.camera.copy(origin = origin, angles = angles, aim = aim))
                 recordCamera(time)
                 processNewEvents(previousEvents, networkDecoder.gameEvents)
@@ -495,6 +582,7 @@ class Simulation(bytes: ByteArray) {
                 )
                 refreshState()
                 legacySimOrigin = body.viewOrigin.cpy()
+                playerOrigin = body.viewOrigin.cpy()
                 val origin =
                     Vector3(
                         body.viewOrigin.x,
@@ -763,6 +851,7 @@ class Simulation(bytes: ByteArray) {
         effects.clearMap()
         recentCameras.clear()
         legacySimOrigin = Vector3.Zero.cpy()
+        playerOrigin = Vector3.Zero.cpy()
         legacyViewHeight = 0f
         legacyPunchAngle = Vector3.Zero.cpy()
     }
@@ -936,6 +1025,7 @@ private data class Checkpoint(
     val decoder: NetworkDecoder,
     val frameReader: FrameReader.State,
     val legacySimOrigin: Vector3,
+    val playerOrigin: Vector3,
     val legacyViewHeight: Float,
     val legacyPunchAngle: Vector3,
     val clientState: ClientState,

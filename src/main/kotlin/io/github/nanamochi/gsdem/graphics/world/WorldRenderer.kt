@@ -19,10 +19,13 @@ import io.github.nanamochi.gsdem.graphics.gl.TextureCache
 import io.github.nanamochi.gsdem.graphics.gl.TextureImage
 import io.github.nanamochi.gsdem.graphics.model.ModelRenderer
 import io.github.nanamochi.gsdem.simulation.PresentedScene
+import io.github.nanamochi.gsdem.simulation.state.DynamicLight
 import kotlin.math.atan
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.tan
+
+private const val MOST_LIGHTS = 32
 
 internal class WorldRenderer(
     private val world: World,
@@ -47,6 +50,8 @@ internal class WorldRenderer(
     private val uniformTime: Int
     private val uniformGamma: Int
     private val uniformLightParams: Int
+    private val uniformLightCount: Int
+    private val uniformLights: Int
     private val uniformDecalViewProjection: Int
     private val uniformDecalModel: Int
     private val uniformDecalTexture: Int
@@ -54,7 +59,11 @@ internal class WorldRenderer(
     private val uniformDecalLightStyles: Int
     private val uniformDecalGamma: Int
     private val uniformDecalLightParams: Int
+    private val uniformDecalLightCount: Int
+    private val uniformDecalLights: Int
     private val gammaUniform = Gamma().uniform()
+    private val lightUniforms = FloatArray(2 * MOST_LIGHTS * 4)
+    private var lightCount = 0
     private val textures = TextureCache()
     private val worldAttributes =
         listOf(
@@ -119,6 +128,8 @@ internal class WorldRenderer(
         uniformTime = shaderProgram.fetchUniformLocation("u_time", false)
         uniformGamma = shaderProgram.fetchUniformLocation("u_gamma", false)
         uniformLightParams = shaderProgram.fetchUniformLocation("u_lightParams", false)
+        uniformLightCount = shaderProgram.fetchUniformLocation("u_lightCount", false)
+        uniformLights = shaderProgram.fetchUniformLocation("u_lights[0]", false)
         uniformDecalViewProjection =
             decalShaderProgram.fetchUniformLocation("u_viewProjection", false)
         uniformDecalModel = decalShaderProgram.fetchUniformLocation("u_model", false)
@@ -127,6 +138,8 @@ internal class WorldRenderer(
         uniformDecalLightStyles = decalShaderProgram.fetchUniformLocation("u_lightStyles[0]", false)
         uniformDecalGamma = decalShaderProgram.fetchUniformLocation("u_gamma", false)
         uniformDecalLightParams = decalShaderProgram.fetchUniformLocation("u_lightParams", false)
+        uniformDecalLightCount = decalShaderProgram.fetchUniformLocation("u_lightCount", false)
+        uniformDecalLights = decalShaderProgram.fetchUniformLocation("u_lights[0]", false)
         decalWad?.entries?.forEachIndexed { index, entry ->
             val name = entry.name.lowercase()
             if (name !in decalNames) decalNames[name] = index
@@ -205,6 +218,9 @@ internal class WorldRenderer(
         shaderProgram.setUniform4fv(uniformLightParams, gammaUniform, 4, 4)
         fillLightStyles(styles, time)
         shaderProgram.setUniform1fv(uniformLightStyles, lightStyles, 0, lightStyles.size)
+        fillLights(scene.lights, origin)
+        shaderProgram.setUniformi(uniformLightCount, lightCount)
+        shaderProgram.setUniform4fv(uniformLights, lightUniforms, 0, lightUniforms.size)
 
         lightmapTexture.bind(1)
         mesh?.bind()
@@ -365,6 +381,13 @@ internal class WorldRenderer(
             0,
             lightStyles.size,
         )
+        decalShaderProgram.setUniformi(uniformDecalLightCount, lightCount)
+        decalShaderProgram.setUniform4fv(
+            uniformDecalLights,
+            lightUniforms,
+            0,
+            lightUniforms.size,
+        )
         gl.glEnable(GL20.GL_BLEND)
         gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
         gl.glDepthMask(false)
@@ -463,6 +486,27 @@ internal class WorldRenderer(
             }
         }
         lightStyles[FULL_BRIGHT] = 1f
+    }
+
+    private fun fillLights(
+        lights: List<DynamicLight>,
+        eye: Vector3,
+    ) {
+        lightUniforms.fill(0f)
+        val active = lights.filter { !it.modelsOnly }.sortedBy { it.origin.dst2(eye) }
+        lightCount = active.size.coerceAtMost(MOST_LIGHTS)
+        for (slot in 0 until lightCount) {
+            val light = active[slot]
+            val at = 2 * slot * 4
+            lightUniforms[at] = light.origin.x
+            lightUniforms[at + 1] = light.origin.y
+            lightUniforms[at + 2] = light.origin.z
+            lightUniforms[at + 3] = light.radius
+            lightUniforms[at + 4] = light.color.x / 256f
+            lightUniforms[at + 5] = light.color.y / 256f
+            lightUniforms[at + 6] = light.color.z / 256f
+            lightUniforms[at + 7] = 0f
+        }
     }
 
     private fun styleBrightness(

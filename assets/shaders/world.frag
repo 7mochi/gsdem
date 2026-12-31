@@ -5,6 +5,7 @@ in vec2 v_lightmapUv;
 flat in float v_styleStep;
 flat in vec4 v_styles;
 flat in float v_flags;
+in vec3 v_world;
 
 uniform sampler2D u_texture;
 uniform sampler2D u_lightmap;
@@ -12,6 +13,8 @@ uniform float u_lightStyles[65];
 uniform float u_time;
 uniform vec4 u_gamma;
 uniform vec4 u_lightParams;
+uniform int u_lightCount;
+uniform vec4 u_lights[64];
 
 out vec4 fragColor;
 
@@ -34,6 +37,22 @@ vec3 lightTable(vec3 value) {
 vec3 lightmapLight(vec3 light) {
     vec3 index = min(light * 1020.0 * u_lightParams.y, vec3(1023.0));
     return lightTable(index / 1023.0) * u_lightParams.z;
+}
+
+vec3 dynamicLight(vec3 world, vec3 normal) {
+    vec3 sum = vec3(0.0);
+    for (int k = 0; k < 32; k++) {
+        if (k >= u_lightCount) break;
+        vec4 at = u_lights[2 * k];
+        vec3 d = world - at.xyz;
+        float off = dot(d, normal);
+        float across = length(d - normal * off);
+        float left = at.w - abs(off) - across;
+        if (left > 0.0) {
+            sum += u_lights[2 * k + 1].rgb * left / 255.0;
+        }
+    }
+    return sum;
 }
 
 void main() {
@@ -71,6 +90,12 @@ void main() {
             u_lightStyles[int(s3)];
     }
 
-    vec3 lit = min(texGamma(albedo.rgb) * lightmapLight(light), vec3(1.0));
+    vec3 lit = min(
+        texGamma(albedo.rgb) * lightmapLight(light + dynamicLight(
+            v_world,
+            normalize(cross(dFdx(v_world), dFdy(v_world)))
+        )),
+        vec3(1.0)
+    );
     fragColor = vec4(lit, 1.0);
 }

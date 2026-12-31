@@ -10,6 +10,7 @@ internal class EffectState {
     val streaks = ArrayList<StreakEffect>()
     val shells = ArrayList<ShellEffect>()
     val decals = ArrayList<DecalEffect>()
+    val lights = ArrayList<TimedLight>()
     val tracerCounts = HashMap<Int, Int>()
     var nextId: Long = 0L
     var nextDecalId: Long = 0L
@@ -50,6 +51,15 @@ internal class EffectState {
             }
             copy.tracerCounts.putAll(tracerCounts)
             decals.mapTo(copy.decals) { it.copy(origin = it.origin.cpy()) }
+            lights.mapTo(copy.lights) {
+                it.copy(
+                    light =
+                        it.light.copy(
+                            origin = it.light.origin.cpy(),
+                            color = it.light.color.cpy(),
+                        )
+                )
+            }
             copy.nextId = nextId
             copy.nextDecalId = nextDecalId
             copy.decalRevision = decalRevision
@@ -70,6 +80,7 @@ internal class EffectState {
         streaks.clear()
         shells.clear()
         decals.clear()
+        lights.clear()
         decalRevision++
         nextId = 0L
         beamMade = 0L
@@ -183,4 +194,20 @@ data class DecalEffect(
     val entity: Int,
     val origin: Vector3,
     val map: Boolean,
+)
+
+/** A dynamic light that brightens nearby surfaces. */
+data class DynamicLight(
+    val origin: Vector3,
+    val radius: Float,
+    val color: Vector3,
+    val modelsOnly: Boolean,
+)
+
+/** A dynamic light while it shines, shrinking until it expires. */
+internal data class TimedLight(
+    val light: DynamicLight,
+    val born: Double,
+    val die: Double,
+    val decay: Float,
 )

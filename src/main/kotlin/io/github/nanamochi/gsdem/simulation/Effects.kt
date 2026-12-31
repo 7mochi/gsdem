@@ -4,11 +4,13 @@ import com.badlogic.gdx.math.Vector3
 import io.github.nanamochi.gsdem.simulation.state.BeamEffect
 import io.github.nanamochi.gsdem.simulation.state.Camera
 import io.github.nanamochi.gsdem.simulation.state.DecalEffect
+import io.github.nanamochi.gsdem.simulation.state.DynamicLight
 import io.github.nanamochi.gsdem.simulation.state.EffectState
 import io.github.nanamochi.gsdem.simulation.state.EntityState
 import io.github.nanamochi.gsdem.simulation.state.ShellEffect
 import io.github.nanamochi.gsdem.simulation.state.SpriteEffect
 import io.github.nanamochi.gsdem.simulation.state.StreakEffect
+import io.github.nanamochi.gsdem.simulation.state.TimedLight
 import io.github.nanamochi.gsdem.simulation.state.TrailEffect
 import io.github.nanamochi.gsdem.simulation.state.TrailPoint
 import kotlin.math.PI
@@ -20,9 +22,12 @@ import kotlin.math.sin
 
 private const val MAX_DECALS = 4096
 private const val TE_BEAM_POINTS = 0
+private const val TE_EXPLOSION = 3
 private const val TE_TRACER = 6
 private const val TE_BSP_DECAL = 13
 private const val TE_BEAM_FOLLOW = 22
+private const val TE_DLIGHT = 27
+private const val TE_ELIGHT = 28
 private const val TE_KILL_BEAM = 99
 private const val TE_DECAL = 104
 private const val TE_GUNSHOT_DECAL = 109
@@ -35,6 +40,7 @@ private const val GLOW_SPRITE = "sprites/hotglow.spr"
 private const val EGON_SPRITE = "sprites/xbeam1.spr"
 private const val SHELL_MODEL = "models/shell.mdl"
 private const val SHOTGUN_SHELL_MODEL = "models/shotgunshell.mdl"
+private const val EXPLFLAG_NO_LIGHTS = 2
 private const val SOLID_BSP = 4
 private const val TRAIL_STEP = 32f
 private const val MAX_TRAIL_POINTS = 512
@@ -74,6 +80,27 @@ internal class Effects(private val state: EffectState = EffectState()) {
     val decalRevision: Long
         get() = state.decalRevision
 
+    fun lights(time: Double): List<DynamicLight> {
+        val out = ArrayList<DynamicLight>()
+        for (timed in state.lights) {
+            val [light, born, die, decay] = timed
+            if (time < born || time >= die) continue
+
+            val radius = light.radius - decay * (time - born).toFloat()
+            if (radius > 0f) {
+                out.add(
+                    light.copy(
+                        origin = light.origin.cpy(),
+                        radius = radius,
+                        color = light.color.cpy(),
+                    )
+                )
+            }
+        }
+
+        return out
+    }
+
     fun clear() {
         state.clear()
         resetRuntime()
@@ -96,7 +123,10 @@ internal class Effects(private val state: EffectState = EffectState()) {
         activeEntities = entities
         when (kind) {
             TE_BEAM_POINTS -> beamPoints(body, time, models)
+            TE_EXPLOSION -> explosionLight(body, time)
             TE_TRACER -> tempTracer(body, time)
+            TE_DLIGHT -> dlight(body, time)
+            TE_ELIGHT -> elight(body, time)
             TE_BSP_DECAL,
             TE_DECAL,
             TE_GUNSHOT_DECAL,
@@ -577,6 +607,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     stopped = stopped,
                 )
         }
+        state.lights.removeAll { it.die <= time }
 
         if (state.beams.any { [sprite] -> sprite == EGON_SPRITE }) {
             val forward = angleForward(camera.angles)
@@ -1205,6 +1236,78 @@ internal class Effects(private val state: EffectState = EffectState()) {
                 )
             }
         }
+    }
+
+    private fun explosionLight(
+        body: ByteArray,
+        time: Double,
+    ) {
+        if ((body.byteAt(10) and EXPLFLAG_NO_LIGHTS) != 0) return
+        val origin = body.vectorAt(0)
+        addLight(
+            DynamicLight(
+                origin = origin,
+                radius = 200f,
+                color = Vector3(250f, 250f, 150f),
+                modelsOnly = false,
+            ),
+            time,
+            0.01,
+            800f,
+        )
+    }
+
+    private fun dlight(
+        body: ByteArray,
+        time: Double,
+    ) {
+        val origin = body.vectorAt(0)
+        val radius = body.byteAt(6) * 10f
+        val color =
+            Vector3(
+                body.byteAt(7).toFloat(),
+                body.byteAt(8).toFloat(),
+                body.byteAt(9).toFloat(),
+            )
+        val life = body.byteAt(10) * 0.1
+        val decay = body.byteAt(11) * 10f
+        addLight(
+            DynamicLight(origin, radius, color, modelsOnly = false),
+            time,
+            life,
+            decay,
+        )
+    }
+
+    private fun elight(
+        body: ByteArray,
+        time: Double,
+    ) {
+        val origin = body.vectorAt(2)
+        val radius = body.shortAt(8) / 8f
+        val color =
+            Vector3(
+                body.byteAt(10).toFloat(),
+                body.byteAt(11).toFloat(),
+                body.byteAt(12).toFloat(),
+            )
+        val life = body.byteAt(13) * 0.1
+        val decay = body.shortAt(14) / 8f
+        addLight(
+            DynamicLight(origin, radius, color, modelsOnly = true),
+            time,
+            life,
+            decay,
+        )
+    }
+
+    private fun addLight(
+        light: DynamicLight,
+        time: Double,
+        life: Double,
+        decay: Float,
+    ) {
+        state.lights.add(TimedLight(light, time, time + life, decay))
     }
 
     private fun beamPoints(

@@ -16,6 +16,7 @@ import io.github.nanamochi.gsdem.graphics.gl.Mesh
 import io.github.nanamochi.gsdem.graphics.gl.TextureCache
 import io.github.nanamochi.gsdem.graphics.light.LightTree
 import io.github.nanamochi.gsdem.simulation.PresentedScene
+import io.github.nanamochi.gsdem.simulation.state.DynamicLight
 import kotlin.random.Random
 
 /** Draws studio models with CPU skinning. */
@@ -85,6 +86,7 @@ internal class ModelRenderer(
             world,
             lightStyles,
             gamma,
+            scene.lights,
             eyeOrigin,
             eyeRight,
             fireEvents = true,
@@ -97,6 +99,7 @@ internal class ModelRenderer(
             viewmodel,
             lightStyles,
             gamma,
+            scene.lights,
             eyeOrigin,
             eyeRight,
             fireEvents = true,
@@ -115,6 +118,7 @@ internal class ModelRenderer(
                 viewmodel,
                 lightStyles,
                 gamma,
+                scene.lights,
                 eyeOrigin,
                 eyeRight,
                 fireEvents = false,
@@ -130,6 +134,7 @@ internal class ModelRenderer(
         requested: List<RenderModel>,
         lightStyles: FloatArray,
         gamma: FloatArray,
+        lights: List<DynamicLight>,
         eyeOrigin: Vector3,
         eyeRight: Vector3,
         fireEvents: Boolean,
@@ -214,8 +219,9 @@ internal class ModelRenderer(
             }
 
             val light =
-                lightTree?.at(request.origin, lightStyles)?.let(::modelLight)
-                    ?: ModelLight(128f, 64f, Vector3(1f, 1f, 1f))
+                lightTree?.at(request.origin, lightStyles)?.let { color ->
+                    modelLight(litBy(color, request.origin, lights))
+                } ?: ModelLight(128f, 64f, Vector3(1f, 1f, 1f))
             variant.mesh.updateVertices(variant.skin(bones, light, eyeOrigin, eyeRight))
             variant.mesh.bind()
 
@@ -471,6 +477,26 @@ internal class ModelRenderer(
         }
 
         return result
+    }
+
+    private fun litBy(
+        color: Vector3,
+        point: Vector3,
+        lights: List<DynamicLight>,
+    ): Vector3 {
+        var red = color.x
+        var green = color.y
+        var blue = color.z
+        for (light in lights) {
+            val left = light.radius - point.dst(light.origin)
+            if (left > 0f) {
+                red += left * light.color.x / 255f
+                green += left * light.color.y / 255f
+                blue += left * light.color.z / 255f
+            }
+        }
+
+        return Vector3(red, green, blue)
     }
 
     private fun modelLight(color: Vector3): ModelLight {
