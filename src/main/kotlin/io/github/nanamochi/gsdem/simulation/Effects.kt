@@ -16,11 +16,12 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
-import kotlin.random.Random
 
-private const val TE_BLOOD_SPRITE = 115
+private const val TE_BEAM_POINTS = 0
+private const val TE_TRACER = 6
 private const val TE_BEAM_FOLLOW = 22
 private const val TE_KILL_BEAM = 99
+private const val TE_BLOOD_SPRITE = 115
 private const val BEAM_SPRITE = "sprites/smoke.spr"
 private const val GLOW_SPRITE = "sprites/hotglow.spr"
 private const val EGON_SPRITE = "sprites/xbeam1.spr"
@@ -60,13 +61,12 @@ internal class Effects(private val state: EffectState = EffectState()) {
 
     fun clear() {
         state.clear()
-        lastStep = null
-        viewEye = Vector3.Zero
-        activeHull = null
-        activeModels = emptyMap()
-        activeEntities = emptyList()
-        activeMaxClients = 0
-        egonShooter = null
+        resetRuntime()
+    }
+
+    fun clearMap() {
+        state.clearMap()
+        resetRuntime()
     }
 
     fun tempEntity(
@@ -77,8 +77,10 @@ internal class Effects(private val state: EffectState = EffectState()) {
         entities: List<EntityState>,
     ) {
         when (kind) {
+            TE_BEAM_POINTS -> beamPoints(body, time, models)
+            TE_TRACER -> tempTracer(body, time)
             TE_BLOOD_SPRITE -> blood(body, time, models)
-            TE_BEAM_FOLLOW -> follow(body, time, models, entities)
+            TE_BEAM_FOLLOW -> follow(body, models, entities)
             TE_KILL_BEAM -> {
                 val entity = body.shortAt(0)
                 state.trails.removeAll { it.entity == entity }
@@ -105,6 +107,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
         viewEye: Vector3,
         hull: Hull?,
         models: Map<Int, String>,
+        seed: Long,
     ) {
         this.viewEye = viewEye.cpy()
         activeHull = hull
@@ -112,8 +115,8 @@ internal class Effects(private val state: EffectState = EffectState()) {
         activeEntities = entities
         activeMaxClients = maxClients
         val script = name?.replace('\\', '/')?.lowercase() ?: return
-        val entityOrigin = entities.firstOrNull { it.number == entity }?.origin()
-        val entityAngles = entities.firstOrNull { it.number == entity }?.angles()
+        val entityOrigin = entities.firstOrNull { [number] -> number == entity }?.origin()
+        val entityAngles = entities.firstOrNull { [number] -> number == entity }?.angles()
         val source =
             if (origin.x == 0f && origin.y == 0f && origin.z == 0f) {
                 entityOrigin ?: Vector3.Zero
@@ -131,10 +134,11 @@ internal class Effects(private val state: EffectState = EffectState()) {
         val right = angleRight(aim)
         val up = angleUp(aim)
         val born = time + (delay ?: 0f)
-        val random = Random((time.hashCode() xor entity xor script.hashCode()) * 31)
+        val random = Random(seed)
 
         when (script) {
             "events/mp5.sc" -> {
+                random.skip()
                 ejectShell(
                     SHELL_MODEL,
                     velocity,
@@ -143,12 +147,12 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     right,
                     up,
                     20f,
-                    -12f,
                     4f,
                     aim.y,
                     born,
                     random,
                 )
+                random.skip(2)
                 fireBullets(
                     entity = entity,
                     source = eye,
@@ -163,7 +167,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     mp5 = true,
                     buckshot = false,
                     born = born,
-                    random = random,
+                    seed = random.next(),
                 )
             }
             "events/glock1.sc",
@@ -176,12 +180,12 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     right,
                     up,
                     20f,
-                    -12f,
                     4f,
                     aim.y,
                     born,
                     random,
                 )
+                random.skip(2)
                 fireBullets(
                     entity = entity,
                     source = eye,
@@ -196,7 +200,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     mp5 = false,
                     buckshot = false,
                     born = born,
-                    random = random,
+                    seed = random.next(),
                 )
             }
             "events/shotgun1.sc" -> {
@@ -208,12 +212,12 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     right,
                     up,
                     32f,
-                    -12f,
                     6f,
                     aim.y,
                     born,
                     random,
                 )
+                random.skip(2)
                 val shots = if (maxClients > 1) 4 else 6
                 val spreadX = 0.08716f
                 val spreadY = if (maxClients > 1) 0.04362f else 0.08716f
@@ -231,7 +235,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     mp5 = false,
                     buckshot = true,
                     born = born,
-                    random = random,
+                    seed = random.next(),
                 )
             }
             "events/shotgun2.sc" -> {
@@ -243,7 +247,6 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     right,
                     up,
                     32f,
-                    -12f,
                     6f,
                     aim.y,
                     born,
@@ -257,12 +260,12 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     right,
                     up,
                     32f,
-                    -12f,
                     6f,
                     aim.y,
                     born,
                     random,
                 )
+                random.skip(2)
                 val shots = if (maxClients > 1) 8 else 12
                 val spreadX = if (maxClients > 1) 0.17365f else 0.08716f
                 val spreadY = if (maxClients > 1) 0.04362f else 0.08716f
@@ -280,10 +283,11 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     mp5 = false,
                     buckshot = true,
                     born = born,
-                    random = random,
+                    seed = random.next(),
                 )
             }
             "events/python.sc" -> {
+                random.skip(2)
                 fireBullets(
                     entity = entity,
                     source = eye,
@@ -298,11 +302,14 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     mp5 = false,
                     buckshot = false,
                     born = born,
-                    random = random,
+                    seed = random.next(),
                 )
             }
             "events/gauss.sc" -> {
-                if (bparam2 != 0 || fparam1 <= 0f) return
+                if (bparam2 != 0) return
+                random.skip()
+                val gaussRandom = Random(random.next())
+                if (fparam1 <= 0f) return
                 val primary = bparam1 != 0
                 val width = if (primary) 1f else 2.5f
                 val color =
@@ -345,101 +352,97 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     )
                     first = false
                     if (hit == null) break
-                    if (hit.player != null) {
-                        sourcePos = Vector3(hit.point).add(Vector3(direction).scl(1f))
-                        passed = hit.player
+                    val [_, point, hitNormal, _, player, _, renderMode] = hit
+                    if (player != null) {
+                        sourcePos = Vector3(point).add(Vector3(direction).scl(1f))
+                        passed = player
                         continue
                     }
                     passed = null
-                    val at = hit.point
-                    val normal = hit.normal
-                    val n = -normal.dot(direction)
+                    val n = -hitNormal.dot(direction)
                     if (n < 0.5f) {
-                        direction = Vector3(direction).add(Vector3(normal).scl(2f * n))
-                        sourcePos = Vector3(at).add(Vector3(direction).scl(8f))
+                        direction = Vector3(direction).add(Vector3(hitNormal).scl(2f * n))
+                        sourcePos = Vector3(point).add(Vector3(direction).scl(8f))
                         destPos = Vector3(sourcePos).add(Vector3(direction).scl(8192f))
-                        addGlow(at, 0.2f, damage * n / 255f, damage * n * 0.5f * 0.1f, born)
-                        addSpriteTrail(
-                            at,
-                            Vector3(at).add(normal),
+                        addGlow(point, 0.2f, damage * n / 255f, damage * n * 0.5f * 0.1f, born)
+                        addBalls(
+                            gaussRandom,
+                            point,
+                            Vector3(point).add(hitNormal),
                             3,
                             0.1f,
                             100f,
-                            255f,
                             100f,
                             born,
-                            random,
                         )
                         val loss = if (n == 0f) 0.1f else n
                         damage *= 1f - loss
                         continue
                     }
-                    bulletImpact(at, born, random)
-                    addGlow(at, 1f, damage / 255f, 6f, born)
+                    gunshotDecal(point, born, gaussRandom, renderMode)
+                    addGlow(point, 1f, damage / 255f, 6f, born)
                     if (punched) break
                     punched = true
                     if (primary) {
-                        addGlow(at, 0.2f, 200f / 255f, 0.3f, born)
-                        addSpriteTrail(
-                            at,
-                            Vector3(at).add(normal),
+                        addGlow(point, 0.2f, 200f / 255f, 0.3f, born)
+                        addBalls(
+                            gaussRandom,
+                            point,
+                            Vector3(point).add(hitNormal),
                             8,
                             0.6f,
                             100f,
-                            255f,
                             200f,
                             born,
-                            random,
                         )
                         break
                     }
                     if (world == null) break
-                    val start = Vector3(at).add(Vector3(direction).scl(8f))
-                    val beyond = world.trace(start, destPos)
-                    if (beyond.allSolid) break
-                    val exit = world.trace(beyond.end, at).end
-                    val thickness = exit.dst(at)
+                    val start = Vector3(point).add(Vector3(direction).scl(8f))
+                    val [_, beyondEnd, _, _, beyondAllSolid] = world.trace(start, destPos)
+                    if (beyondAllSolid) break
+                    val exit = world.trace(beyondEnd, point).end
+                    val thickness = exit.dst(point)
                     if (thickness < damage) {
                         val loss = max(thickness, 1f)
                         damage -= loss
-                        addSpriteTrail(
-                            at,
-                            Vector3(at).sub(direction),
+                        addBalls(
+                            gaussRandom,
+                            point,
+                            Vector3(point).sub(direction),
                             3,
                             0.1f,
                             100f,
-                            255f,
                             100f,
                             born,
-                            random,
                         )
-                        bulletImpact(exit, born, random)
+                        gunshotDecal(exit, born, gaussRandom, 0)
                         addGlow(exit, 0.1f, damage / 255f, 6f, born)
                         val count = (damage * 0.3f).toInt()
-                        addSpriteTrail(
+                        addBalls(
+                            gaussRandom,
                             exit,
                             Vector3(exit).sub(direction),
                             count,
                             0.1f,
                             200f,
-                            255f,
                             40f,
                             born,
-                            random,
                         )
                         sourcePos = Vector3(exit).add(direction)
                     }
                 }
             }
             "events/egon_fire.sc" -> {
+                random.skip()
                 if (bparam1 == 0 || !firstPerson) return
-                if (state.beams.any { it.sprite == EGON_SPRITE }) return
+                if (state.beams.any { [sprite] -> sprite == EGON_SPRITE }) return
                 egonShooter = entity
                 val start = Vector3(eye)
                 val far = Vector3(eye).add(Vector3(forward).scl(2048f))
                 val end = traceShot(eye, far, setOf(entity))?.point ?: far
                 val color = Vector3(0.35f, 0.35f, 1f)
-                for ((width, scroll) in listOf(3.5f to 55f, 5f to 25f)) {
+                for ([width, scroll] in listOf(3.5f to 55f, 5f to 25f)) {
                     state.beams.add(
                         BeamEffect(
                             sprite = EGON_SPRITE,
@@ -456,7 +459,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                 }
             }
             "events/egon_stop.sc" -> {
-                state.beams.removeAll { it.sprite == EGON_SPRITE }
+                state.beams.removeAll { [sprite] -> sprite == EGON_SPRITE }
                 egonShooter = null
             }
         }
@@ -476,9 +479,9 @@ internal class Effects(private val state: EffectState = EffectState()) {
         activeMaxClients = maxClients
         val dt = lastStep?.let { (time - it).coerceIn(0.0, 1.0).toFloat() } ?: 0f
         lastStep = time
-        state.sprites.removeAll { it.born + it.life + it.fadeDuration < time }
-        state.beams.removeAll { it.born + it.life < time }
-        state.streaks.removeAll { it.die < time }
+        state.sprites.removeAll { it.expired(time) }
+        state.beams.removeAll { it.expired(time) }
+        state.streaks.removeAll { it.expired(time) }
         for (index in state.streaks.indices) {
             val streak = state.streaks[index]
             if (!streak.spark || streak.born > time) continue
@@ -500,7 +503,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     alpha = ((streak.die - time).toFloat() * 2f).coerceIn(0f, 1f),
                 )
         }
-        state.shells.removeAll { it.born + it.life < time }
+        state.shells.removeAll { it.expired(time) }
         for (index in state.shells.indices) {
             val shell = state.shells[index]
             if (shell.born > time || shell.stopped) continue
@@ -514,14 +517,15 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     shell.angles.y + shell.spin.y * dt,
                     shell.angles.z + shell.spin.z * dt,
                 )
-            val hit = activeHull?.trace(from, next)?.takeIf { it.fraction < 1f }
+            val hit = activeHull?.trace(from, next)?.takeIf { [fraction] -> fraction < 1f }
             var origin = next
             var stopped = false
             if (hit != null) {
-                origin = hit.end
-                val normal = hit.normal
+                val [_, hitEnd, hitNormal, _, _] = hit
+                origin = hitEnd
+
                 var damp = 0.5f
-                if (normal.z > 0.9f && velocity.z <= 0f && velocity.z >= pull * 3f) {
+                if (hitNormal.z > 0.9f && velocity.z <= 0f && velocity.z >= pull * 3f) {
                     damp = 0f
                     stopped = true
                     angles =
@@ -532,8 +536,8 @@ internal class Effects(private val state: EffectState = EffectState()) {
                         )
                 }
                 if (damp != 0f) {
-                    val projection = velocity.dot(normal)
-                    velocity.sub(Vector3(normal).scl(2f * projection))
+                    val projection = velocity.dot(hitNormal)
+                    velocity.sub(Vector3(hitNormal).scl(2f * projection))
                     angles.y = -angles.y
                 }
                 velocity.scl(damp)
@@ -550,7 +554,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                 )
         }
 
-        if (state.beams.any { it.sprite == EGON_SPRITE }) {
+        if (state.beams.any { [sprite] -> sprite == EGON_SPRITE }) {
             val forward = angleForward(camera.angles)
             val start = Vector3(camera.origin)
             val far = Vector3(camera.origin).add(Vector3(forward).scl(2048f))
@@ -587,6 +591,16 @@ internal class Effects(private val state: EffectState = EffectState()) {
 
     fun snapshot(): EffectState = state.copy()
 
+    private fun resetRuntime() {
+        lastStep = null
+        viewEye = Vector3.Zero
+        activeHull = null
+        activeModels = emptyMap()
+        activeEntities = emptyList()
+        activeMaxClients = 0
+        egonShooter = null
+    }
+
     private fun traceShot(
         start: Vector3,
         end: Vector3,
@@ -594,21 +608,23 @@ internal class Effects(private val state: EffectState = EffectState()) {
     ): ShotHit? {
         var best: ShotHit? = null
         fun offer(hit: ShotHit) {
-            val current = best
-            if (hit.fraction < 1f && (current == null || hit.fraction < current.fraction)) {
+            val fraction = hit.fraction
+            if (fraction < 1f && (best?.fraction?.let { fraction < it } ?: true)) {
                 best = hit
             }
         }
         val world = activeHull
         if (world != null) {
-            val trace = world.trace(start, end)
+            val [fraction, point, normal, _, _] = world.trace(start, end)
             offer(
                 ShotHit(
-                    fraction = trace.fraction,
-                    point = trace.end,
-                    normal = trace.normal,
+                    fraction = fraction,
+                    point = point,
+                    normal = normal,
                     brush = true,
                     player = null,
+                    material = world.material(0, start, end),
+                    renderMode = 0,
                 )
             )
         }
@@ -651,6 +667,8 @@ internal class Effects(private val state: EffectState = EffectState()) {
                             normal = Vector3.Zero,
                             brush = false,
                             player = number,
+                            material = 'F'.code,
+                            renderMode = 0,
                         )
                     )
                 }
@@ -661,15 +679,18 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     val origin = entity.origin()
                     val localStart = Vector3(start).sub(origin)
                     val localEnd = Vector3(end).sub(origin)
-                    val trace = world.trace(localStart, localEnd, model)
-                    val at = Vector3(trace.end).add(origin)
+                    val [fraction, endPoint, normal, _, _] =
+                        world.trace(localStart, localEnd, model)
+                    val at = Vector3(endPoint).add(origin)
                     offer(
                         ShotHit(
-                            fraction = trace.fraction,
+                            fraction = fraction,
                             point = at,
-                            normal = trace.normal,
+                            normal = normal,
                             brush = true,
                             player = null,
+                            material = null,
+                            renderMode = entity.intField("rendermode"),
                         )
                     )
                 }
@@ -717,15 +738,16 @@ internal class Effects(private val state: EffectState = EffectState()) {
         mp5: Boolean,
         buckshot: Boolean,
         born: Double,
-        random: Random,
+        seed: Long,
     ) {
+        val random = Random(seed)
         repeat(shots) {
             var x = 1f
             var y = 1f
             if (buckshot) {
                 do {
-                    x = random.nextFloat() - 0.5f + random.nextFloat() - 0.5f
-                    y = random.nextFloat() - 0.5f + random.nextFloat() - 0.5f
+                    x = random.float(-0.5f, 0.5f) + random.float(-0.5f, 0.5f)
+                    y = random.float(-0.5f, 0.5f) + random.float(-0.5f, 0.5f)
                 } while (x * x + y * y > 1f)
             }
             val direction =
@@ -734,14 +756,8 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     .add(Vector3(up).scl(spreadY * y))
             val far = Vector3(source).add(Vector3(direction).scl(distance))
             val hitShot = traceShot(source, far, setOf(entity))
-            val hit =
-                hitShot
-                    ?.takeIf {
-                        it.fraction < 1f && it.point.dst2(source) < far.dst2(source) - 1e-3f
-                    }
-                    ?.point
-
-            val tracer =
+            val reached = hitShot?.point ?: far
+            val drawn =
                 if (tracerEvery > 0) {
                     val count = state.tracerCounts[entity] ?: 0
                     state.tracerCounts[entity] = count + 1
@@ -749,56 +765,93 @@ internal class Effects(private val state: EffectState = EffectState()) {
                 } else {
                     false
                 }
-            if (tracer) {
-                val reached = hit ?: far
+            val tracer = drawn && tracerEvery != 1
+            if (drawn) {
+                val tracerSeed = random.next()
                 val baseStart =
-                    Vector3(
-                        source.x + right.x * 2f + forward.x * 16f,
-                        source.y + right.y * 2f + forward.y * 16f,
-                        source.z - 4f + right.z * 2f + forward.z * 16f,
-                    )
-                val dir = Vector3(reached).sub(baseStart)
-                val length = dir.len()
-                if (length > 0.001f) {
-                    dir.scl(1f / length)
-                    val offset = 30f + random.nextFloat() * 19f - 10f
-                    val start = Vector3(baseStart).add(Vector3(dir).scl(offset))
-                    state.streaks.add(
-                        StreakEffect(
-                            origin = start,
-                            velocity = Vector3(dir).scl(TRACER_SPEED),
-                            color = Vector3(0.4f, 0.4f, 0.2f),
-                            width = 1.5f,
-                            alpha = 1f,
-                            lengthFactor = TRACER_LENGTH,
-                            born = born,
-                            die = born + length / TRACER_SPEED,
+                    if (entity in 1..activeMaxClients) {
+                        Vector3(
+                            source.x + right.x * 2f + forward.x * 16f,
+                            source.y + right.y * 2f + forward.y * 16f,
+                            source.z - 4f + right.z * 2f + forward.z * 16f,
                         )
-                    )
+                    } else {
+                        Vector3(source)
+                    }
+                addTracer(baseStart, reached, born, tracerSeed)
+            }
+
+            if (hitShot != null) {
+                val [_, point, _, brush, _, material, renderMode] = hitShot
+                val materialCode =
+                    if (buckshot || (mp5 && tracer)) {
+                        null
+                    } else {
+                        material ?: 'C'.code
+                    }
+                if (materialCode != null) random.skip(2)
+                if (brush && !(mp5 && tracer)) {
+                    gunshotDecal(point, born, random, renderMode)
                 }
             }
-            if (hitShot != null && hitShot.brush && !(mp5 && tracer)) {
-                bulletImpact(hitShot.point, born, random)
-            }
         }
+    }
+
+    private fun addTracer(
+        start: Vector3,
+        end: Vector3,
+        born: Double,
+        seed: Long,
+    ) {
+        val delta = Vector3(end).sub(start)
+        val length = delta.len()
+        if (length <= 0f) return
+        val direction = Vector3(delta).scl(1f / length)
+        val offset = 30f + Random(seed).float(-10f, 9f)
+        val origin = Vector3(start).add(Vector3(direction).scl(offset))
+        state.streaks.add(
+            StreakEffect(
+                origin = origin,
+                velocity = Vector3(direction).scl(TRACER_SPEED),
+                color = Vector3(0.4f, 0.4f, 0.2f),
+                width = 1.5f,
+                alpha = 1f,
+                lengthFactor = TRACER_LENGTH,
+                born = born,
+                die = born + length / TRACER_SPEED,
+            )
+        )
+    }
+
+    private fun gunshotDecal(
+        hit: Vector3,
+        born: Double,
+        random: Random,
+        renderMode: Int,
+    ) {
+        val seed = mix(random.state, 0xd5)
+        random.skip(if (renderMode != 0) 1 else 2)
+        bulletImpact(hit, born, seed)
     }
 
     private fun bulletImpact(
         hit: Vector3,
         born: Double,
-        random: Random,
+        seed: Long,
     ) {
+        val random = Random(seed)
         val distance = viewEye.dst(hit).coerceAtMost(1000f)
         val quantity = max(1, ((1000f - distance) / 100f).toInt())
         val color = (30 * quantity / 100) and 0xFF
+        val sparkRandom = Random(random.next())
         repeat(2) {
             val velocity =
                 Vector3(
-                    random.nextFloat() * 400f - 200f,
-                    random.nextFloat() * 400f - 200f,
-                    random.nextFloat() * 400f - 200f,
+                    sparkRandom.float(-200f, 200f),
+                    sparkRandom.float(-200f, 200f),
+                    sparkRandom.float(-200f, 200f),
                 )
-            val life = 0.1 + random.nextFloat() * 0.4
+            val life = sparkRandom.float(0.1f, 0.5f)
             state.streaks.add(
                 StreakEffect(
                     origin = hit.cpy(),
@@ -816,11 +869,12 @@ internal class Effects(private val state: EffectState = EffectState()) {
         repeat(quantity * 4) {
             val heading =
                 Vector3(
-                    random.nextFloat() * 2f - 1f,
-                    random.nextFloat() * 2f - 1f,
-                    random.nextFloat() * 2f - 1f,
+                    random.float(-1f, 1f),
+                    random.float(-1f, 1f),
+                    random.float(-1f, 1f),
                 )
-            val speed = 50f + random.nextFloat() * 50f
+            val speed = random.float(50f, 100f)
+            random.skip()
             state.sprites.add(
                 SpriteEffect(
                     sprite = "@dot",
@@ -843,6 +897,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
         life: Float,
         born: Double,
     ) {
+        state.nextId++
         state.sprites.add(
             SpriteEffect(
                 sprite = GLOW_SPRITE,
@@ -857,25 +912,40 @@ internal class Effects(private val state: EffectState = EffectState()) {
         )
     }
 
-    private fun addSpriteTrail(
+    private fun addBalls(
+        random: Random,
         start: Vector3,
         toward: Vector3,
         count: Int,
         life: Float,
         spread: Float,
-        brightness: Float,
         speed: Float,
         born: Double,
-        random: Random,
+    ) {
+        val size = random.float(10f, 20f) / 100f
+        val seed = random.next()
+        addSpriteTrail(start, toward, count, life, size, spread, speed, born, seed)
+    }
+
+    private fun addSpriteTrail(
+        start: Vector3,
+        toward: Vector3,
+        count: Int,
+        life: Float,
+        size: Float,
+        spread: Float,
+        speed: Float,
+        born: Double,
+        seed: Long,
     ) {
         if (count <= 0) return
         val delta = Vector3(toward).sub(start)
         val length = delta.len()
         val direction = if (length > 0f) Vector3(delta).scl(1f / length) else Vector3.Zero
         val spreadScale = spread / 256f
-        val alpha = (brightness / 255f).coerceIn(0f, 1f)
-        val scale = (10f + random.nextFloat() * 10f) / 100f
+        val random = Random(seed)
         for (index in 0 until count) {
+            state.nextId++
             val along = if (index == 0) 0f else index.toFloat() / (count - 1)
             val origin = Vector3(start).add(Vector3(delta).scl(along))
             val velocity =
@@ -883,14 +953,14 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     .scl(speed)
                     .add(
                         Vector3(
-                                random.nextFloat() * 255f - 127f,
-                                random.nextFloat() * 255f - 127f,
-                                random.nextFloat() * 255f - 127f,
+                                random.float(-127f, 128f),
+                                random.float(-127f, 128f),
+                                random.float(-127f, 128f),
                             )
                             .scl(spreadScale)
                     )
-            val frame = random.nextInt().toFloat()
-            val ballLife = life + random.nextFloat() * 4f
+            val frame = random.next().toFloat()
+            val ballLife = life + random.float(0f, 4f)
             state.sprites.add(
                 SpriteEffect(
                     sprite = GLOW_SPRITE,
@@ -898,8 +968,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     born = born,
                     life = ballLife.toDouble(),
                     velocity = velocity,
-                    scale = scale,
-                    alpha = alpha,
+                    scale = size,
                     additive = true,
                     frame = frame,
                     gravity = 400f,
@@ -918,17 +987,19 @@ internal class Effects(private val state: EffectState = EffectState()) {
         right: Vector3,
         up: Vector3,
         forwardScale: Float,
-        upScale: Float,
         rightScale: Float,
         yaw: Float,
         born: Double,
         random: Random,
     ) {
-        val across = 50f + random.nextFloat() * 20f
-        val lift = 100f + random.nextFloat() * 50f
+        val across = random.float(50f, 70f)
+        val lift = random.float(100f, 150f)
+        val seed = random.next()
+        val spinRandom = Random(seed)
+        state.nextId++
         val origin =
             Vector3(eye)
-                .add(Vector3(up).scl(upScale))
+                .add(Vector3(up).scl(-12f))
                 .add(Vector3(forward).scl(forwardScale))
                 .add(Vector3(right).scl(rightScale))
         val shellVelocity =
@@ -944,9 +1015,9 @@ internal class Effects(private val state: EffectState = EffectState()) {
                 angles = Vector3(0f, yaw, 0f),
                 spin =
                     Vector3(
-                        random.nextFloat() * 510f - 255f,
-                        random.nextFloat() * 510f - 255f,
-                        random.nextFloat() * 510f - 255f,
+                        spinRandom.float(-255f, 255f),
+                        spinRandom.float(-255f, 255f),
+                        spinRandom.float(-255f, 255f),
                     ),
                 born = born,
                 life = 2.5,
@@ -964,18 +1035,22 @@ internal class Effects(private val state: EffectState = EffectState()) {
         val drop = spritePath(models, body.shortAt(8))
         val color = body.byteAt(10)
         val size = body.byteAt(11).toFloat()
-        val random = Random((time.hashCode() xor body.contentHashCode()) * 31)
-        val impact = (color + random.nextInt(1, 4)) and 0xFF
+        val random = Random(mix(mix(time.toRawBits(), state.nextId), 0x7e))
+        val impact = (color + random.long(1, 3)) and 0xFF
 
         if (spray != null) {
-            val lift = 2f + random.nextFloat() * 2f
+            val lift = random.float(2f, 4f)
+            val id = state.nextId++
+            val entityRandom = Random(mix(time.toRawBits(), id))
+            val scale = entityRandom.float(size / 25f, size / 35f)
+            entityRandom.skip()
             state.sprites.add(
                 SpriteEffect(
                     sprite = spray,
                     origin = Vector3(origin.x, origin.y, origin.z + lift),
                     born = time,
                     life = 0.25,
-                    scale = (size / 35f) + random.nextFloat() * (size / 25f - size / 35f),
+                    scale = scale,
                     alpha = 250f / 255f,
                     paletteColor = impact,
                     animate = true,
@@ -984,25 +1059,32 @@ internal class Effects(private val state: EffectState = EffectState()) {
         }
 
         if (drop != null) {
-            val splatter = size.toInt() + random.nextInt(1, 9) + random.nextInt(1, 9)
+            val splatter = size.toInt() + random.long(1, 8) + random.long(1, 8)
             repeat(splatter) {
+                val id = state.nextId++
+                val entityRandom = Random(mix(time.toRawBits(), id))
+                val scale = entityRandom.float(size / 15f, size / 25f)
                 val velocity =
                     Vector3(
-                        random.nextFloat() * 191f - 96f,
-                        random.nextFloat() * 191f - 96f,
-                        random.nextFloat() * 127f - 32f,
+                        entityRandom.float(-96f, 95f),
+                        entityRandom.float(-96f, 95f),
+                        entityRandom.float(-32f, 95f),
                     )
+                entityRandom.skip(3)
+                val frame = entityRandom.next().toFloat()
+                val life = entityRandom.float(1f, 3f)
+                entityRandom.skip()
                 state.sprites.add(
                     SpriteEffect(
                         sprite = drop,
                         origin = origin.cpy(),
                         born = time,
-                        life = (1f + random.nextFloat() * 2f).toDouble(),
+                        life = life.toDouble(),
                         velocity = velocity,
-                        scale = (size / 25f) + random.nextFloat() * (size / 15f - size / 25f),
+                        scale = scale,
                         alpha = 250f / 255f,
                         paletteColor = (impact - 1) and 0xFF,
-                        frame = random.nextInt().toFloat(),
+                        frame = frame,
                         gravity = 400f,
                         randomFrame = true,
                     )
@@ -1011,9 +1093,52 @@ internal class Effects(private val state: EffectState = EffectState()) {
         }
     }
 
-    private fun follow(
+    private fun beamPoints(
         body: ByteArray,
         time: Double,
+        models: Map<Int, String>,
+    ) {
+        val start = body.vectorAt(0)
+        val end = body.vectorAt(6)
+        val sprite = spritePath(models, body.shortAt(12)) ?: return
+        val life = body.byteAt(16) * 0.1
+        val width = body.byteAt(17) * 0.1f
+        val brightness = body.byteAt(22) / 255f
+        val color =
+            Vector3(
+                body.byteAt(19) / 255f * brightness,
+                body.byteAt(20) / 255f * brightness,
+                body.byteAt(21) / 255f * brightness,
+            )
+        state.beams.add(
+            BeamEffect(
+                sprite = sprite,
+                start = start,
+                end = end,
+                width = width,
+                color = color,
+                born = time,
+                life = life,
+                scroll = body.byteAt(23) * 0.1f,
+                startFrame = body.byteAt(14).toFloat(),
+                frameRate = body.byteAt(15).toFloat(),
+            )
+        )
+    }
+
+    private fun tempTracer(
+        body: ByteArray,
+        time: Double,
+    ) {
+        val start = body.vectorAt(0)
+        val end = body.vectorAt(6)
+        val seed = mix(time.toRawBits(), state.beamMade)
+        state.beamMade++
+        addTracer(start, end, time, seed)
+    }
+
+    private fun follow(
+        body: ByteArray,
         models: Map<Int, String>,
         entities: List<EntityState>,
     ) {
@@ -1028,7 +1153,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                 body.byteAt(7) / 255f * brightness,
                 body.byteAt(8) / 255f * brightness,
             )
-        val origin = entities.firstOrNull { it.number == entity }?.origin()
+        val origin = entities.firstOrNull { [number] -> number == entity }?.origin()
         state.trails.add(
             TrailEffect(
                 sprite = sprite,
@@ -1097,4 +1222,6 @@ private data class ShotHit(
     val normal: Vector3,
     val brush: Boolean,
     val player: Int?,
+    val material: Int?,
+    val renderMode: Int,
 )

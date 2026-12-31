@@ -1,4 +1,4 @@
- package io.github.nanamochi.gsdem.graphics.effect
+package io.github.nanamochi.gsdem.graphics.effect
 
 import com.badlogic.gdx.Gdx
 import com.badlogic.gdx.graphics.GL20
@@ -249,7 +249,16 @@ internal class EffectRenderer(private val content: GameContent) : Disposable {
         val data = sprite(effect.sprite) ?: return
         if (data.frames.isEmpty()) return
 
-        val frame = data.frames[0]
+        val frameIndex =
+            if (effect.frameRate > 0f) {
+                Math.floorMod(
+                    (effect.startFrame + age * effect.frameRate).toInt(),
+                    data.frames.size,
+                )
+            } else {
+                Math.floorMod(effect.startFrame.toInt(), data.frames.size)
+            }
+        val frame = data.frames[frameIndex]
         val start = effect.gunHolder?.let { guns[it] }?.let { Vector3(it) } ?: Vector3(effect.start)
         val end = Vector3(effect.end)
         val length = end.dst(start)

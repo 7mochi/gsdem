@@ -10,6 +10,8 @@ internal class EffectState {
     val streaks = ArrayList<StreakEffect>()
     val shells = ArrayList<ShellEffect>()
     val tracerCounts = HashMap<Int, Int>()
+    var nextId: Long = 0L
+    var beamMade: Long = 0L
 
     fun copy(): EffectState =
         EffectState().also { copy ->
@@ -44,15 +46,23 @@ internal class EffectState {
                 )
             }
             copy.tracerCounts.putAll(tracerCounts)
+            copy.nextId = nextId
+            copy.beamMade = beamMade
         }
 
     fun clear() {
+        clearMap()
+        tracerCounts.clear()
+    }
+
+    fun clearMap() {
         sprites.clear()
         beams.clear()
         trails.clear()
         streaks.clear()
         shells.clear()
-        tracerCounts.clear()
+        nextId = 0L
+        beamMade = 0L
     }
 }
 
@@ -75,7 +85,9 @@ data class SpriteEffect(
     val fadeOut: Boolean = false,
     val randomFrame: Boolean = false,
     val fadeDuration: Float = 0f,
-)
+) {
+    fun expired(time: Double): Boolean = born + life + fadeDuration < time
+}
 
 /** A temporary sprite stretched between two points. */
 data class BeamEffect(
@@ -89,7 +101,11 @@ data class BeamEffect(
     val alpha: Float = 1f,
     val gunHolder: Int? = null,
     val scroll: Float = 0f,
-)
+    val startFrame: Float = 0f,
+    val frameRate: Float = 0f,
+) {
+    fun expired(time: Double): Boolean = born + life < time
+}
 
 /** One point of a stationary sprite trail. */
 data class TrailPoint(
@@ -130,7 +146,9 @@ data class StreakEffect(
     val born: Double,
     val die: Double,
     val spark: Boolean = false,
-)
+) {
+    fun expired(time: Double): Boolean = die < time
+}
 
 /** A thrown shell model. */
 data class ShellEffect(
@@ -142,4 +160,6 @@ data class ShellEffect(
     val born: Double,
     val life: Double,
     val stopped: Boolean = false,
-)
+) {
+    fun expired(time: Double): Boolean = born + life < time
+}

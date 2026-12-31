@@ -118,12 +118,21 @@ class NetworkDecoder(private val protocol: Protocol) {
 
     internal fun eventName(index: Int): String? = eventNames[index]
 
-    fun networkFrame(sequence: Long, payload: ByteArray, onMessage: (ParsedMessage) -> Unit) {
-        decodePayload(sequence, payload, onMessage)
+    fun networkFrame(
+        sequence: Long,
+        payload: ByteArray,
+        ordinal: Long = 0L,
+        onMessage: (ParsedMessage) -> Unit,
+    ) {
+        decodePayload(sequence, payload, ordinal, onMessage)
     }
 
     /** Decodes a demo protocol 4 payload after the 8-byte engine header. */
-    fun legacyNetworkFrame(payload: ByteArray, onMessage: (ParsedMessage) -> Unit) {
+    fun legacyNetworkFrame(
+        payload: ByteArray,
+        ordinal: Long = 0L,
+        onMessage: (ParsedMessage) -> Unit,
+    ) {
         require(payload.size >= LEGACY_NETWORK_HEADER) {
             "legacy network payload has ${payload.size} bytes, needs $LEGACY_NETWORK_HEADER"
         }
@@ -133,7 +142,12 @@ class NetworkDecoder(private val protocol: Protocol) {
             sequence = sequence or ((payload[index].toLong() and 0xFFL) shl ((index - 4) * 8))
         }
 
-        decodePayload(sequence, payload.copyOfRange(LEGACY_NETWORK_HEADER, payload.size), onMessage)
+        decodePayload(
+            sequence,
+            payload.copyOfRange(LEGACY_NETWORK_HEADER, payload.size),
+            ordinal,
+            onMessage,
+        )
     }
 
     internal fun copy(): NetworkDecoder {
@@ -174,9 +188,11 @@ class NetworkDecoder(private val protocol: Protocol) {
     private fun decodePayload(
         sequence: Long,
         payload: ByteArray,
+        ordinal: Long,
         onMessage: (ParsedMessage) -> Unit,
     ) {
         val reader = BinaryReader(payload, bitOrder = protocol.bitOrder)
+        var messageOrdinal = 0
         while (!reader.isEmpty) {
             val context =
                 DemoState(
@@ -190,8 +206,9 @@ class NetworkDecoder(private val protocol: Protocol) {
                 )
             val parsed = protocol.decode(reader, context)
 
-            apply(parsed, sequence)
+            apply(parsed, sequence, ordinal, messageOrdinal)
             onMessage(parsed)
+            messageOrdinal++
         }
     }
 
@@ -203,7 +220,12 @@ class NetworkDecoder(private val protocol: Protocol) {
                 null
             }
 
-    private fun apply(parsed: ParsedMessage, sequence: Long) {
+    private fun apply(
+        parsed: ParsedMessage,
+        sequence: Long,
+        ordinal: Long,
+        messageOrdinal: Int,
+    ) {
         when (val message = parsed.message) {
             is SvcTime -> timeBits = message.bits
             is SvcServerInfo -> {
@@ -239,9 +261,20 @@ class NetworkDecoder(private val protocol: Protocol) {
             }
             is SvcResourceList -> updateResourceList(message.resources)
             is LegacySvcResourceList -> updateResourceList(message.resources)
-            is SvcEvent -> for (entry in message.entries) applyEvent(entry)
+            is SvcEvent ->
+                for (entry in message.entries) {
+                    applyEvent(entry, ordinal, messageOrdinal, EventSource.Svc)
+                }
             is SvcEventReliable ->
-                applyEvent(message.index, message.args, message.delay?.toFloat()?.div(100f))
+                applyEvent(
+                    message.index,
+                    message.args,
+                    message.delay?.toFloat()?.div(100f),
+                    null,
+                    ordinal,
+                    messageOrdinal,
+                    EventSource.SvcReliable,
+                )
             is SvcPrint -> addChat(null, message.text.decodeToString())
             is SvcClientData -> applyClientData(sequence, message)
             is LegacySvcClientData -> applyLegacyClientData(message)
@@ -493,12 +526,20 @@ class NetworkDecoder(private val protocol: Protocol) {
         }
     }
 
-    private fun applyEvent(entry: EventEntry) {
+    private fun applyEvent(
+        entry: EventEntry,
+        ordinal: Long,
+        messageOrdinal: Int,
+        source: EventSource,
+    ) {
         applyEvent(
             entry.index,
             entry.args,
             entry.fireTime?.toFloat()?.div(100f),
             entry.packetIndex,
+            ordinal,
+            messageOrdinal,
+            source,
         )
     }
 
@@ -507,6 +548,9 @@ class NetworkDecoder(private val protocol: Protocol) {
         update: DeltaUpdate?,
         delay: Float?,
         packetIndex: Int? = null,
+        ordinal: Long = 0L,
+        messageOrdinal: Int? = null,
+        source: EventSource = EventSource.Demo,
     ) {
         val schema = schema("event_t")
         val raw =
@@ -524,6 +568,9 @@ class NetworkDecoder(private val protocol: Protocol) {
                 eventNames[index],
                 args,
                 delay,
+                ordinal = ordinal,
+                source = source,
+                messageOrdinal = messageOrdinal,
             )
         )
     }

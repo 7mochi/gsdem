@@ -19,6 +19,13 @@ data class KillNotice(
     val suicide: Boolean,
 )
 
+/** Origin of one recorded event. */
+enum class EventSource(val id: Int) {
+    Demo(0),
+    Svc(1),
+    SvcReliable(2),
+}
+
 /** One decoded server event. */
 data class GameEvent(
     val time: Float,
@@ -26,6 +33,9 @@ data class GameEvent(
     val name: String?,
     val args: EventArgs,
     val delay: Float?,
+    val ordinal: Long = 0L,
+    val source: EventSource = EventSource.Demo,
+    val messageOrdinal: Int? = null,
 )
 
 /** Decoded fields of `event_t`. */
