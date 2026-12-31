@@ -1,5 +1,7 @@
 package io.github.nanamochi.gsdem.ui.widget
 
+import com.badlogic.gdx.math.Vector2
+import com.badlogic.gdx.scenes.scene2d.Actor
 import com.badlogic.gdx.scenes.scene2d.InputEvent
 import com.badlogic.gdx.scenes.scene2d.InputListener
 import com.badlogic.gdx.scenes.scene2d.actions.Actions
@@ -12,7 +14,7 @@ import com.badlogic.gdx.utils.Align
 import io.github.nanamochi.gsdem.ui.Playback
 import io.github.nanamochi.gsdem.ui.input.onClick
 import io.github.nanamochi.gsdem.ui.theme.textButton
-import kotlin.math.floor
+import io.github.nanamochi.gsdem.ui.util.Format
 
 private const val HIDE_DELAY = 2f
 private const val FADE_TIME = 0.2f
@@ -21,6 +23,7 @@ private const val FADE_TIME = 0.2f
 internal class PlaybackControls(
     skin: Skin,
     private val playback: Playback,
+    private val preview: TimelinePreview,
 ) : Table(skin) {
     private val timeline: Slider =
         Slider(0f, 100f, 0.01f, false, skin).apply {
@@ -37,9 +40,11 @@ internal class PlaybackControls(
                     ): Boolean {
                         if (playback.duration <= 0.0) return false
                         scrubbing = true
+                        preview.leave()
                         activity()
                         playback.pause()
                         refresh()
+
                         return true
                     }
 
@@ -66,6 +71,46 @@ internal class PlaybackControls(
                         playback.pause()
                         activity()
                         refresh()
+                        showPreview(x, y)
+                    }
+
+                    override fun enter(
+                        event: InputEvent?,
+                        x: Float,
+                        y: Float,
+                        pointer: Int,
+                        fromActor: Actor?,
+                    ) {
+                        if (pointer != -1) return
+
+                        hovering = true
+                        activity()
+                        if (!scrubbing) showPreview(x, y)
+                    }
+
+                    override fun exit(
+                        event: InputEvent?,
+                        x: Float,
+                        y: Float,
+                        pointer: Int,
+                        toActor: Actor?,
+                    ) {
+                        if (pointer != -1) return
+
+                        hovering = false
+                        preview.leave()
+                    }
+
+                    override fun mouseMoved(
+                        event: InputEvent?,
+                        x: Float,
+                        y: Float,
+                    ): Boolean {
+                        hovering = true
+                        activity()
+                        if (!scrubbing) showPreview(x, y)
+
+                        return false
                     }
                 }
             )
@@ -76,6 +121,7 @@ internal class PlaybackControls(
     private val speedLabel = Label("", skin, "control")
     private val timeLabel = Label("", skin, "control")
     private var scrubbing = false
+    private var hovering = false
     private var idle = 0f
 
     init {
@@ -107,7 +153,7 @@ internal class PlaybackControls(
     }
 
     fun update(delta: Float) {
-        if (scrubbing) {
+        if (scrubbing || hovering) {
             idle = 0f
             return
         }
@@ -133,8 +179,11 @@ internal class PlaybackControls(
                 playback.time
             }
         playPauseButton.setText(if (playback.paused) "▶" else "❚❚")
-        speedLabel.setText(formatSpeed(playback.speed))
-        timeLabel.setText("${formatTime(time)} / ${formatTime(playback.duration)}")
+        speedLabel.setText(Format.speed(playback.speed))
+        timeLabel.setText(
+            "${Format.time(time, truncate = true)} / " +
+                "${Format.time(playback.duration, truncate = true)}"
+        )
     }
 
     private fun iconButton(
@@ -151,20 +200,29 @@ internal class PlaybackControls(
             }
         }
 
-    private fun formatSpeed(speed: Float): String =
-        if (speed == floor(speed.toDouble()).toFloat()) {
-            "${speed.toInt()}x"
-        } else {
-            "${speed}x"
-        }
-
-    private fun formatTime(seconds: Double): String {
-        val total = seconds.coerceAtLeast(0.0)
-        val minutes = floor(total / 60.0).toInt()
-        val secs = floor(total - minutes * 60.0).toInt()
-        val mm = if (minutes < 10) "0$minutes" else minutes.toString()
-        val ss = if (secs < 10) "0$secs" else secs.toString()
-
-        return "$mm:$ss"
+    private fun showPreview(
+        x: Float,
+        y: Float,
+    ) {
+        if (playback.duration <= 0.0) return
+        val style = timeline.style
+        val background = style.background
+        val knob = style.knob
+        val left = background?.leftWidth ?: 0f
+        val right = background?.rightWidth ?: 0f
+        val knobWidth = knob?.minWidth ?: 0f
+        val trackWidth = timeline.width - left - right - knobWidth
+        val fraction =
+            if (trackWidth > 0f) {
+                ((x - left - knobWidth * 0.5f) / trackWidth).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
+        val time = fraction * playback.duration
+        val pointer = timeline.localToStageCoordinates(Vector2(x, y))
+        val trackLeft = timeline.localToStageCoordinates(Vector2(0f, 0f)).x
+        val trackRight = timeline.localToStageCoordinates(Vector2(timeline.width, 0f)).x
+        val trackTop = timeline.localToStageCoordinates(Vector2(0f, timeline.height)).y
+        preview.hover(time, pointer.x, trackTop, trackLeft, trackRight)
     }
 }

@@ -96,9 +96,6 @@ private constructor(
     private var effects = Effects()
     private val recentCameras = ArrayDeque<CameraSample>()
 
-    /** Checkpoint-indexing simulation for the same demo. */
-    internal fun indexer(): Simulation = Simulation(bytes, checkpoints)
-
     val header: Header
         get() = reader.header
 
@@ -166,7 +163,10 @@ private constructor(
     }
 
     /** Applies every group up to [seconds]. A lower value restarts from the nearest checkpoint. */
-    fun advanceTo(seconds: Double) {
+    fun advanceTo(
+        seconds: Double,
+        interrupt: () -> Boolean = { false },
+    ) {
         val target = seconds.coerceAtLeast(0.0)
         val liveCan = reached <= target
         val live = positionState?.group
@@ -180,10 +180,14 @@ private constructor(
         while (true) {
             val group = peek() ?: break
             if (group.time > target) break
+            if (interrupt()) break
             applyNext()
             if (stoppedState != null) break
         }
     }
+
+    /** Simulation sharing this demo's checkpoints. */
+    internal fun fork(): Simulation = Simulation(bytes, checkpoints)
 
     /** Advances from the furthest checkpoint by up to [groups] groups for indexing. */
     internal fun index(groups: Int): Boolean {

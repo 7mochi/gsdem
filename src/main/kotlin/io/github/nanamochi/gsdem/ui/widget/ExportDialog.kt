@@ -20,9 +20,9 @@ import io.github.nanamochi.gsdem.ui.i18n.Localization
 import io.github.nanamochi.gsdem.ui.input.onChange
 import io.github.nanamochi.gsdem.ui.input.onClick
 import io.github.nanamochi.gsdem.ui.theme.textButton
+import io.github.nanamochi.gsdem.ui.util.Format
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.Locale
 import kotlin.math.floor
 import kotlin.math.roundToInt
 
@@ -351,14 +351,18 @@ private constructor(
     private fun refreshRange() {
         val from = sliderSeconds(fromSlider)
         val to = sliderSeconds(toSlider)
-        fromLabel.setText(formatTime(from))
-        toLabel.setText(formatTime(to))
+        fromLabel.setText(Format.time(from, decimals = 1, padMinutes = false))
+        toLabel.setText(Format.time(to, decimals = 1, padMinutes = false))
         summaryLabel.setText(
             localization.format(
                 "export.rangeSummary",
-                formatTime(from),
-                formatTime(to),
-                formatTime((to - from).coerceAtLeast(0.0)),
+                Format.time(from, decimals = 1, padMinutes = false),
+                Format.time(to, decimals = 1, padMinutes = false),
+                Format.time(
+                    (to - from).coerceAtLeast(0.0),
+                    decimals = 1,
+                    padMinutes = false,
+                ),
             )
         )
     }
@@ -508,15 +512,6 @@ private constructor(
     private fun fail(message: String) {
         errorLabel.setText(message)
         errorLabel.isVisible = true
-    }
-
-    private fun formatTime(seconds: Double): String {
-        val tenths = (seconds.coerceAtLeast(0.0) * 10.0).roundToInt()
-        val minutes = tenths / 600
-        val secs = (tenths % 600) / 10
-        val fraction = tenths % 10
-
-        return String.format(Locale.ROOT, "%d:%02d.%d", minutes, secs, fraction)
     }
 
     companion object {

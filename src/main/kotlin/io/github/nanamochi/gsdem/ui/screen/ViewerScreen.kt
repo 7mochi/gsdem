@@ -27,6 +27,7 @@ import io.github.nanamochi.gsdem.gamedata.GameContent
 import io.github.nanamochi.gsdem.gamedata.formats.Bsp
 import io.github.nanamochi.gsdem.graphics.world.World
 import io.github.nanamochi.gsdem.graphics.world.WorldRenderer
+import io.github.nanamochi.gsdem.simulation.PresentedScene
 import io.github.nanamochi.gsdem.simulation.Simulation
 import io.github.nanamochi.gsdem.ui.Playback
 import io.github.nanamochi.gsdem.ui.hud.Hud
@@ -35,13 +36,13 @@ import io.github.nanamochi.gsdem.ui.hud.scoreboard.ScoreboardStyle
 import io.github.nanamochi.gsdem.ui.i18n.Localization
 import io.github.nanamochi.gsdem.ui.input.onClick
 import io.github.nanamochi.gsdem.ui.theme.textButton
+import io.github.nanamochi.gsdem.ui.util.Format
 import io.github.nanamochi.gsdem.ui.widget.ExportDialog
 import io.github.nanamochi.gsdem.ui.widget.PlaybackControls
+import io.github.nanamochi.gsdem.ui.widget.TimelinePreview
 import java.nio.file.Path
-import java.util.Locale
 import kotlin.concurrent.thread
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
 
 private const val INDEX_SLICE = 1000
 
@@ -67,7 +68,9 @@ internal class ViewerScreen(
     private val profile = HudProfile.from(simulation.header, scoreboardStyle)
     private val hud = Hud(content, profile, localization, hudScale)
     private val overlayStage = Stage(ExtendViewport(960f, 720f))
-    private val controls = PlaybackControls(skin, playback)
+    private val headlessExport = exportRequest != null
+    private val preview = TimelinePreview(skin, playback.duration, ::renderPreviewFrame)
+    private val controls = PlaybackControls(skin, playback, preview)
     private val backOverlay: Table
     private val exportProgressBar: ProgressBar
     private val exportProgressLabel: Label
@@ -76,7 +79,6 @@ internal class ViewerScreen(
     private val exportNoticeLabel: Label
     private val exportNoticeOverlay: Table
     private val input = InputMultiplexer()
-    private val headlessExport = exportRequest != null
     private var exportDialog: ExportDialog? = null
     private var pendingExport: ExportJob? = null
     private var activeExport: ExportRunner? = null
@@ -97,6 +99,7 @@ internal class ViewerScreen(
         simulation.hull = renderer.hull
         simulation.advanceTo(0.0)
         startIndexer()
+        if (!headlessExport) preview.start(simulation, renderer.hull)
         val backButton =
             skin.textButton(localization["viewer.back"], "icon", small = true).apply {
                 label.setAlignment(Align.center)
@@ -186,6 +189,7 @@ internal class ViewerScreen(
 
         overlayStage.addActor(backOverlay)
         overlayStage.addActor(controlsOverlay)
+        overlayStage.addActor(preview)
         overlayStage.addActor(exportNoticeOverlay)
         overlayStage.addActor(exportProgressOverlay)
         input.addProcessor(overlayStage)
@@ -321,6 +325,7 @@ internal class ViewerScreen(
         }
 
         renderScene(Gdx.graphics.width, Gdx.graphics.height, playback.time, delta)
+        preview.update()
 
         controls.update(delta)
         controls.refresh()
@@ -347,6 +352,7 @@ internal class ViewerScreen(
         renderer.resize(width, height)
         hud.resize(width, height)
         overlayStage.viewport.update(width, height, true)
+        preview.leave()
     }
 
     override fun dispose() {
@@ -354,6 +360,7 @@ internal class ViewerScreen(
         disposed = true
 
         stopIndexer()
+        preview.dispose()
         if (Gdx.input.inputProcessor === input) Gdx.input.inputProcessor = null
 
         activeExport?.close()
@@ -366,7 +373,7 @@ internal class ViewerScreen(
     }
 
     private fun startIndexer() {
-        val indexer = simulation.indexer()
+        val indexer = simulation.fork()
         indexer.hull = renderer.hull
         indexerThread =
             thread(name = "gsdem-indexer", isDaemon = true) {
@@ -405,7 +412,18 @@ internal class ViewerScreen(
         hud.render(delta, state.copy(camera = camera), simulation.serverTime)
     }
 
+    private fun renderPreviewFrame(
+        scene: PresentedScene,
+        styles: Map<Int, ByteArray>,
+        width: Int,
+        height: Int,
+    ) {
+        val camera = scene.camera.copy(fov = fov)
+        renderer.render(width, height, scene.copy(camera = camera), styles, scene.clientTime)
+    }
+
     private fun openExportDialog() {
+        preview.leave()
         if (activeExport != null || pendingExport != null || exportDialog != null) return
         exportDialog =
             ExportDialog.open(
@@ -423,6 +441,7 @@ internal class ViewerScreen(
     }
 
     private fun startExport(job: ExportJob) {
+        preview.leave()
         exportDestination = job.request.path
         exportSavedTime = playback.time
         exportWasPaused = playback.paused
@@ -442,7 +461,7 @@ internal class ViewerScreen(
         exportStartTimeNanos = 0L
         exportProgressBar.value = 0f
         exportProgressLabel.setText(localization.format("export.progress", 0))
-        exportEtaLabel.setText(localization.format("export.eta", formatEta(null)))
+        exportEtaLabel.setText(localization.format("export.eta", Format.eta(null)))
         exportProgressOverlay.isVisible = !headlessExport
 
         try {
@@ -477,7 +496,7 @@ internal class ViewerScreen(
         exportProgressBar.value = percent.toFloat()
         exportProgressLabel.setText(localization.format("export.progress", percent))
         exportEtaLabel.setText(
-            localization.format("export.eta", formatEta(exportEtaSeconds(done, total)))
+            localization.format("export.eta", Format.eta(exportEtaSeconds(done, total)))
         )
         if (headlessExport && done > 0 && (done % 240 == 0 || done == total)) {
             println("export: $done/$total frames ($percent%)")
@@ -495,21 +514,6 @@ internal class ViewerScreen(
         if (elapsedSeconds <= 0.0) return null
 
         return elapsedSeconds / done * (total - done)
-    }
-
-    private fun formatEta(seconds: Double?): String {
-        if (seconds == null) return "--:--"
-
-        val totalSeconds = seconds.coerceAtLeast(0.0).roundToLong()
-        val hours = totalSeconds / 3600
-        val minutes = (totalSeconds % 3600) / 60
-        val secs = totalSeconds % 60
-
-        return if (hours > 0) {
-            String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, secs)
-        } else {
-            String.format(Locale.ROOT, "%02d:%02d", minutes, secs)
-        }
     }
 
     private fun finishExport(failure: Throwable? = null) {

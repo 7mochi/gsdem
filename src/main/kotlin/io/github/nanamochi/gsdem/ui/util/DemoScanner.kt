@@ -21,7 +21,6 @@ import java.nio.file.Path
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 // svc_hltv appears in the first network frames so stop scanning early
 private const val MAX_SCANNED_FRAMES = 512
@@ -257,7 +256,7 @@ data class DemoFile(
     val hltv: Boolean,
 ) {
     val recordedAtText: String?
-        get() = recordedAt?.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+        get() = recordedAt?.let(Format::dateTime)
 
     val kind: String
         get() = if (hltv) "HLTV" else "POV"

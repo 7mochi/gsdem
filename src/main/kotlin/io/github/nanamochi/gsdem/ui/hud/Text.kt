@@ -6,7 +6,7 @@ import com.badlogic.gdx.graphics.g2d.GlyphLayout
 import com.badlogic.gdx.scenes.scene2d.ui.Label
 import com.badlogic.gdx.utils.Align
 import io.github.nanamochi.gsdem.simulation.state.PlayerInfo
-import kotlin.math.roundToInt
+import io.github.nanamochi.gsdem.ui.util.Format
 
 internal const val HUD_TEXT_SIZE = 13f
 
@@ -89,7 +89,7 @@ internal fun String.colorizeWithName(
 internal fun List<TextPart>.toColorizedString(): String {
     val out = StringBuilder()
     for ([text, color] in this) {
-        out.append("[#").append(color.hex()).append(']')
+        out.append("[#").append(Format.colorHex(color)).append(']')
         out.append(text.replace("[", "[["))
         out.append("[]")
     }
@@ -98,14 +98,6 @@ internal fun List<TextPart>.toColorizedString(): String {
 }
 
 internal fun List<TextPart>.plain(): String = joinToString("") { it.text }
-
-private fun Color.hex(): String =
-    String.format(
-        "%02x%02x%02x",
-        (r * 255f).roundToInt().coerceIn(0, 255),
-        (g * 255f).roundToInt().coerceIn(0, 255),
-        (b * 255f).roundToInt().coerceIn(0, 255),
-    )
 
 internal fun PlayerInfo?.nameAndTeam(): Pair<String?, String?> {
     if (this == null) return null to null
