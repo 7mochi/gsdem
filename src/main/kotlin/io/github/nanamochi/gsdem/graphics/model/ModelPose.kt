@@ -417,7 +417,7 @@ internal object ModelPose {
             val sclp = sin((1.0 - t) * (0.5 * PI))
             val sclq = sin(t * (0.5 * PI))
             for (i in 0 until 4) {
-                result[i] = if (i < 3) sclp * p[i] + sclq * fallback[i] else 0.0
+                result[i] = sclp * p[i] + sclq * fallback[i]
             }
         }
         return result
