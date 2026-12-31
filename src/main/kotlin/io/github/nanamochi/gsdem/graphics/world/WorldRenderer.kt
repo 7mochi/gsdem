@@ -121,8 +121,8 @@ internal class WorldRenderer(
             )
             .apply {
                 up.set(0f, 0f, 1f)
-                near = 1f
-                far = 32768f
+                near = 4f
+                far = 8192f
                 update()
             }
     private val lightStyles = FloatArray(FULL_BRIGHT + 1)
@@ -255,7 +255,7 @@ internal class WorldRenderer(
         gl.glDepthMask(true)
         gl.glClear(GL20.GL_COLOR_BUFFER_BIT or GL20.GL_DEPTH_BUFFER_BIT)
         gl.glEnable(GL20.GL_DEPTH_TEST)
-        gl.glDepthFunc(GL20.GL_LEQUAL)
+        gl.glDepthFunc(GL20.GL_LESS)
         gl.glEnable(GL20.GL_CULL_FACE)
         gl.glCullFace(GL20.GL_BACK)
         gl.glFrontFace(GL20.GL_CW)

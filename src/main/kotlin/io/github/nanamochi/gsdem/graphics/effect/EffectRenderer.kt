@@ -111,7 +111,7 @@ internal class EffectRenderer(
 
         val gl = Gdx.gl
         gl.glEnable(GL20.GL_DEPTH_TEST)
-        gl.glDepthFunc(GL20.GL_LEQUAL)
+        gl.glDepthFunc(GL20.GL_LESS)
         gl.glDisable(GL20.GL_CULL_FACE)
         gl.glDepthMask(false)
         gl.glEnable(GL20.GL_BLEND)
@@ -129,7 +129,7 @@ internal class EffectRenderer(
             }
             mesh.updateVertices(vertexBuffer)
             mesh.bind()
-            gl.glDepthFunc(if (key.depthAlways) GL20.GL_ALWAYS else GL20.GL_LEQUAL)
+            gl.glDepthFunc(if (key.depthAlways) GL20.GL_ALWAYS else GL20.GL_LESS)
             gl.glBlendFunc(
                 GL20.GL_SRC_ALPHA,
                 if (key.additive) GL20.GL_ONE else GL20.GL_ONE_MINUS_SRC_ALPHA,
@@ -140,6 +140,7 @@ internal class EffectRenderer(
         }
 
         Gdx.gl20.glUseProgram(0)
+        gl.glDepthFunc(GL20.GL_LESS)
         gl.glDepthMask(true)
         gl.glDisable(GL20.GL_BLEND)
     }

@@ -211,6 +211,7 @@ internal class ModelRenderer(
 
             if (!boundShader) {
                 Gdx.gl.glDisable(GL20.GL_CULL_FACE)
+                Gdx.gl.glDepthFunc(GL20.GL_LESS)
                 shaderProgram.bind()
                 shaderProgram.setUniformMatrix(uniformViewProjection, viewProjection)
                 shaderProgram.setUniformi(uniformTexture, 0)
