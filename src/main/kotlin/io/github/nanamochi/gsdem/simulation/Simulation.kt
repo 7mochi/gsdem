@@ -55,10 +55,14 @@ private const val EF_LIGHT = 64
 private const val MUZZLE_LIGHT = 0.1
 private const val MUZZLE_RADIUS = 200f
 private const val MUZZLE_AHEAD = 18f
+private const val MUZZLE_COLOR = 100f
 private const val LIGHT_RAISE = 16f
 private const val BRIGHTLIGHT_RADIUS = 400f
+private const val BRIGHTLIGHT_COLOR = 250f
 private const val DIMLIGHT_RADIUS = 200f
+private const val DIMLIGHT_COLOR = 100f
 private const val ENTITY_LIGHT_RADIUS = 200f
+private const val ENTITY_LIGHT_COLOR = 100f
 
 /** Sequential simulation of one demo. Moving back restarts from the first group. */
 class Simulation(bytes: ByteArray) {
@@ -246,7 +250,6 @@ class Simulation(bytes: ByteArray) {
             if (flags == 0) continue
             val origin = if (number == local) playerOrigin.cpy() else entity.origin()
             val raised = Vector3(origin.x, origin.y, origin.z + LIGHT_RAISE)
-            val color = Vector3(255f, 255f, 255f)
             if ((flags and EF_MUZZLEFLASH) != 0 && since < MUZZLE_LIGHT) {
                 val yaw = Math.toRadians(entity.angles().y.toDouble())
                 lights.add(
@@ -258,7 +261,7 @@ class Simulation(bytes: ByteArray) {
                                 raised.z,
                             ),
                         radius = MUZZLE_RADIUS,
-                        color = color.cpy(),
+                        color = Vector3(MUZZLE_COLOR, MUZZLE_COLOR, MUZZLE_COLOR),
                         modelsOnly = false,
                     )
                 )
@@ -268,7 +271,7 @@ class Simulation(bytes: ByteArray) {
                     DynamicLight(
                         raised.cpy(),
                         BRIGHTLIGHT_RADIUS,
-                        color.cpy(),
+                        Vector3(BRIGHTLIGHT_COLOR, BRIGHTLIGHT_COLOR, BRIGHTLIGHT_COLOR),
                         modelsOnly = false,
                     )
                 )
@@ -276,9 +279,9 @@ class Simulation(bytes: ByteArray) {
             if ((flags and EF_DIMLIGHT) != 0) {
                 lights.add(
                     DynamicLight(
-                        raised.cpy(),
+                        origin,
                         DIMLIGHT_RADIUS,
-                        color.cpy(),
+                        Vector3(DIMLIGHT_COLOR, DIMLIGHT_COLOR, DIMLIGHT_COLOR),
                         modelsOnly = false,
                     )
                 )
@@ -288,7 +291,7 @@ class Simulation(bytes: ByteArray) {
                     DynamicLight(
                         origin,
                         ENTITY_LIGHT_RADIUS,
-                        color.cpy(),
+                        Vector3(ENTITY_LIGHT_COLOR, ENTITY_LIGHT_COLOR, ENTITY_LIGHT_COLOR),
                         modelsOnly = false,
                     )
                 )

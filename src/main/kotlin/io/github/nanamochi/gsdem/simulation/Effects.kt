@@ -123,7 +123,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
         activeEntities = entities
         when (kind) {
             TE_BEAM_POINTS -> beamPoints(body, time, models)
-            TE_EXPLOSION -> explosionLight(body, time)
+            TE_EXPLOSION -> explosionLights(body, time)
             TE_TRACER -> tempTracer(body, time)
             TE_DLIGHT -> dlight(body, time)
             TE_ELIGHT -> elight(body, time)
@@ -1238,7 +1238,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
         }
     }
 
-    private fun explosionLight(
+    private fun explosionLights(
         body: ByteArray,
         time: Double,
     ) {
@@ -1254,6 +1254,17 @@ internal class Effects(private val state: EffectState = EffectState()) {
             time,
             0.01,
             800f,
+        )
+        addLight(
+            DynamicLight(
+                origin = origin.cpy(),
+                radius = 150f,
+                color = Vector3(255f, 190f, 40f),
+                modelsOnly = false,
+            ),
+            time,
+            1.0,
+            200f,
         )
     }
 
