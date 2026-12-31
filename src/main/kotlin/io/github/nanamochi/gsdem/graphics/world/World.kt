@@ -6,6 +6,9 @@ import io.github.nanamochi.gsdem.gamedata.GameContent
 import io.github.nanamochi.gsdem.gamedata.formats.Bsp
 import io.github.nanamochi.gsdem.graphics.gl.TextureImage
 import io.github.nanamochi.gsdem.graphics.light.LightTree
+import io.github.nanamochi.gsdem.simulation.Hull
+import io.github.nanamochi.gsdem.simulation.Materials
+import io.github.nanamochi.gsdem.simulation.buildHull
 import kotlin.math.max
 
 internal const val WORLD_VERTEX_FLOATS = 13
@@ -24,8 +27,16 @@ internal class World(
     val lightmap: TextureImage
     val missingTextures: List<String>
     val lightTree: LightTree = LightTree(bsp)
+    val hull: Hull
 
     init {
+        val materials =
+            Materials(
+                runCatching { content.read("sound/materials.txt").decodeToString() }
+                    .getOrNull()
+                    .orEmpty()
+            )
+        hull = buildHull(bsp, materials)
         val bspTextures = bsp.loadTextures(content)
         val lightmaps = bsp.loadLightmaps()
         val textures = ArrayList<TextureImage>()

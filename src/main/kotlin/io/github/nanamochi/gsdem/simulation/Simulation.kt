@@ -4,6 +4,7 @@ import com.badlogic.gdx.math.Vector3
 import io.github.nanamochi.gsdem.SimulationException
 import io.github.nanamochi.gsdem.dem.demo.DemoReader
 import io.github.nanamochi.gsdem.dem.demo.types.ClientData
+import io.github.nanamochi.gsdem.dem.demo.types.Event
 import io.github.nanamochi.gsdem.dem.demo.types.Header
 import io.github.nanamochi.gsdem.dem.demo.types.LegacyNetwork
 import io.github.nanamochi.gsdem.dem.demo.types.LegacyRefParams
@@ -13,14 +14,17 @@ import io.github.nanamochi.gsdem.dem.message.LegacySvcServerInfo
 import io.github.nanamochi.gsdem.dem.message.SvcLightStyle
 import io.github.nanamochi.gsdem.dem.message.SvcServerInfo
 import io.github.nanamochi.gsdem.dem.message.SvcSetView
+import io.github.nanamochi.gsdem.dem.message.SvcTempEntity
 import io.github.nanamochi.gsdem.dem.message.SvcWeaponAnim
 import io.github.nanamochi.gsdem.dem.message.types.ParsedMessage
 import io.github.nanamochi.gsdem.dem.protocol.Protocols
 import io.github.nanamochi.gsdem.simulation.state.Camera
 import io.github.nanamochi.gsdem.simulation.state.ClientState
+import io.github.nanamochi.gsdem.simulation.state.EffectState
 import io.github.nanamochi.gsdem.simulation.state.EntityState
 import io.github.nanamochi.gsdem.simulation.state.Gait
 import io.github.nanamochi.gsdem.simulation.state.GaitTrack
+import io.github.nanamochi.gsdem.simulation.state.GameEvent
 import io.github.nanamochi.gsdem.simulation.state.NetworkDecoder
 import io.github.nanamochi.gsdem.simulation.state.ScoreRow
 import io.github.nanamochi.gsdem.simulation.state.ScoreboardState
@@ -32,6 +36,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.TreeMap
 import kotlin.math.truncate
+import kotlin.random.Random
 import kotlinx.io.bytestring.ByteString
 import kotlinx.io.bytestring.decodeToString
 
@@ -66,6 +71,7 @@ class Simulation(bytes: ByteArray) {
     private var gaitTracks = HashMap<Int, GaitTrack>()
     private var lastGaitTime: Double? = null
     private var sequenceChanges = HashMap<Int, SequenceChange>()
+    private var effects = Effects()
     private val recentCameras = ArrayDeque<CameraSample>()
     private val checkpoints = TreeMap<Double, Checkpoint>()
 
@@ -125,6 +131,10 @@ class Simulation(bytes: ByteArray) {
 
     val serverTime: Float
         get() = Float.fromBits(networkDecoder.timeBits)
+
+    var hull: Hull? = null
+
+    private var crowbarSwings = 0
 
     val atEnd: Boolean
         get() = exhausted
@@ -194,6 +204,11 @@ class Simulation(bytes: ByteArray) {
             status = clientState.status,
             viewModelAnimation = clientState.viewModelAnimation,
             modelNames = networkDecoder.modelNames(),
+            sprites = effects.sprites,
+            beams = effects.beams,
+            trails = effects.trails,
+            streaks = effects.streaks,
+            shells = effects.shells,
         )
     }
 
@@ -298,6 +313,7 @@ class Simulation(bytes: ByteArray) {
         gaitTracks = HashMap()
         lastGaitTime = null
         sequenceChanges = HashMap()
+        effects.clear()
         recentCameras.clear()
     }
 
@@ -335,6 +351,14 @@ class Simulation(bytes: ByteArray) {
         }
         positionState = Position(group.number, networkDecoder.segment, group.time)
         stepGaits(group.time)
+        effects.step(
+            group.time,
+            clientState.entities,
+            clientState.camera,
+            networkDecoder.maxClients,
+            hull,
+            networkDecoder.modelNames(),
+        )
         if (group.time > reached) reached = group.time
         saveCheckpoint(group.time)
     }
@@ -396,6 +420,7 @@ class Simulation(bytes: ByteArray) {
         gaitTracks = HashMap(checkpoint.gaitTracks)
         lastGaitTime = checkpoint.lastGaitTime
         sequenceChanges = HashMap(checkpoint.sequenceChanges)
+        effects = Effects(checkpoint.effects.copy())
         recentCameras.clear()
         recentCameras.addAll(checkpoint.recentCameras)
         positionState = checkpoint.position
@@ -420,6 +445,7 @@ class Simulation(bytes: ByteArray) {
             gaitTracks = gaitTracks.toMap(),
             lastGaitTime = lastGaitTime,
             sequenceChanges = sequenceChanges.toMap(),
+            effects = effects.snapshot(),
             recentCameras = recentCameras.toList(),
             position = positionState,
             reach = reached,
@@ -434,6 +460,7 @@ class Simulation(bytes: ByteArray) {
         messageTime = time
         when (val body = record.body) {
             is NetworkMessage -> {
+                val previousEvents = clientState.events
                 networkDecoder.networkFrame(
                     body.sequence[0].toLong() and 0xFFFF_FFFFL,
                     body.message.toByteArray(),
@@ -445,6 +472,7 @@ class Simulation(bytes: ByteArray) {
                 val aim = body.clViewAngles()
                 updateCamera(clientState.camera.copy(origin = origin, angles = angles, aim = aim))
                 recordCamera(time)
+                processNewEvents(previousEvents, networkDecoder.gameEvents)
                 recordSnapshot(time)
             }
             is WeaponAnimation ->
@@ -453,6 +481,7 @@ class Simulation(bytes: ByteArray) {
                         viewModelAnimation = ViewModelAnimation(body.sequence, body.body, time)
                     )
             is LegacyNetwork -> {
+                val previousEvents = clientState.events
                 networkDecoder.legacyNetworkFrame(body.message.toByteArray(), ::onMessage)
                 refreshState()
                 legacySimOrigin = body.viewOrigin.cpy()
@@ -471,6 +500,7 @@ class Simulation(bytes: ByteArray) {
                     )
                 )
                 recordCamera(time)
+                processNewEvents(previousEvents, networkDecoder.gameEvents)
                 recordSnapshot(time)
             }
             is ClientData -> {
@@ -501,7 +531,184 @@ class Simulation(bytes: ByteArray) {
                 )
                 recordCamera(time)
             }
+            is Event -> {
+                val entity = body.args.entityIndex
+                val [source, angles] =
+                    placeEvent(entity, body.args.origin, body.args.angles, network = false)
+                val eventTime = messageTime + body.delay
+                effects.clientEvent(
+                    networkDecoder.eventName(body.index),
+                    entity,
+                    source,
+                    angles,
+                    body.args.velocity,
+                    body.args.ducking,
+                    body.args.fparam1,
+                    body.args.fparam2,
+                    body.args.bparam1,
+                    body.args.bparam2,
+                    body.delay,
+                    messageTime,
+                    clientState.entities,
+                    networkDecoder.maxClients,
+                    entity == viewEntity(),
+                    clientState.camera.origin,
+                    hull,
+                    networkDecoder.modelNames(),
+                )
+                animateWeapon(
+                    networkDecoder.eventName(body.index),
+                    entity,
+                    body.args.iparam1,
+                    body.args.iparam2,
+                    body.args.bparam1,
+                    body.args.bparam2,
+                    eventTime,
+                )
+            }
             else -> Unit
+        }
+    }
+
+    private fun processNewEvents(
+        previous: List<GameEvent>,
+        current: List<GameEvent>,
+    ) {
+        for (event in current) {
+            if (previous.any { it === event }) continue
+            val args = event.args
+            val [source, angles] = placeEvent(args.entity, args.origin, args.angles, network = true)
+            val eventTime = messageTime + (event.delay ?: 0f)
+            effects.clientEvent(
+                event.name,
+                args.entity,
+                source,
+                angles,
+                args.velocity,
+                args.ducking,
+                args.fparam1,
+                args.fparam2,
+                args.bparam1,
+                args.bparam2,
+                event.delay,
+                messageTime,
+                clientState.entities,
+                networkDecoder.maxClients,
+                args.entity == viewEntity(),
+                clientState.camera.origin,
+                hull,
+                networkDecoder.modelNames(),
+            )
+            animateWeapon(
+                event.name,
+                args.entity,
+                args.iparam1,
+                args.iparam2,
+                args.bparam1,
+                args.bparam2,
+                eventTime,
+            )
+        }
+    }
+
+    private fun viewEntity(): Int =
+        clientState.viewEntity.takeIf { it > 0 } ?: (networkDecoder.playerNum + 1)
+
+    private fun localEntity(): Int = networkDecoder.playerNum + 1
+
+    private fun placeEvent(
+        entity: Int,
+        origin: Vector3,
+        angles: Vector3,
+        network: Boolean,
+    ): Pair<Vector3, Vector3> {
+        val local = entity == viewEntity()
+        val player = entity in 1..networkDecoder.maxClients
+        val zeroOrigin = origin.x == 0f && origin.y == 0f && origin.z == 0f
+        val zeroAngles = angles.x == 0f && angles.y == 0f && angles.z == 0f
+        val source =
+            if (!zeroOrigin) {
+                origin
+            } else if (local) {
+                val eye = clientState.camera.origin
+                Vector3(eye.x, eye.y, eye.z - 28f)
+            } else {
+                clientState.entities.firstOrNull { it.number == entity }?.origin() ?: origin
+            }
+        var aim =
+            if (network && player) {
+                Vector3(angles.x * -3f, angles.y, angles.z)
+            } else {
+                angles
+            }
+        if (zeroAngles) {
+            aim =
+                if (local) {
+                    clientState.camera.angles.cpy()
+                } else {
+                    val raw = clientState.entities.firstOrNull { it.number == entity }?.angles()
+                    if (raw != null && player) {
+                        Vector3(raw.x * -3f, raw.y, raw.z)
+                    } else {
+                        raw ?: aim
+                    }
+                }
+        }
+        return source to aim
+    }
+
+    private fun animateWeapon(
+        name: String?,
+        entity: Int,
+        iparam1: Int,
+        iparam2: Int,
+        bparam1: Int,
+        bparam2: Int,
+        time: Double,
+    ) {
+        val script = name?.replace('\\', '/')?.lowercase() ?: return
+        val crowbar = script == "events/crowbar.sc"
+        val crowbarSequence =
+            if (crowbar) {
+                intArrayOf(4, 5, 7)[crowbarSwings % 3].also { crowbarSwings++ }
+            } else {
+                null
+            }
+        if (entity != localEntity()) return
+        val animation =
+            when (script) {
+                "events/glock1.sc",
+                "events/glock2.sc" -> (if (bparam1 != 0) 4 else 3) to 2
+                "events/shotgun1.sc" -> 1 to 2
+                "events/shotgun2.sc" -> 2 to 2
+                "events/mp5.sc" ->
+                    (5 +
+                        Random((time.hashCode() xor entity xor script.hashCode()) * 31)
+                            .nextInt(3)) to 2
+                "events/mp52.sc" -> 2 to 2
+                "events/python.sc" -> 2 to if (networkDecoder.maxClients > 1) 1 else 0
+                "events/crowbar.sc" -> crowbarSequence?.let { it to 1 }
+                "events/crossbow1.sc",
+                "events/crossbow2.sc" ->
+                    when {
+                        iparam1 != 0 -> 4 to 1
+                        iparam2 != 0 -> 6 to 1
+                        else -> null
+                    }
+                "events/rpg.sc" -> 3 to 1
+                "events/firehornet.sc" -> 6 to 1
+                "events/gauss.sc" -> if (bparam2 != 0) null else 6 to 2
+                "events/egon_fire.sc" ->
+                    (5 +
+                        Random((time.hashCode() xor entity xor script.hashCode()) * 31)
+                            .nextInt(4)) to 1
+                else -> null
+            }
+        if (animation != null) {
+            clientState =
+                clientState.copy(
+                    viewModelAnimation = ViewModelAnimation(animation.first, animation.second, time)
+                )
         }
     }
 
@@ -515,6 +722,14 @@ class Simulation(bytes: ByteArray) {
                 clientState = clientState.copy(lightStyles = styles)
             }
             is SvcSetView -> clientState = clientState.copy(viewEntity = message.entity)
+            is SvcTempEntity ->
+                effects.tempEntity(
+                    message.kind,
+                    message.body.toByteArray(),
+                    messageTime,
+                    networkDecoder.modelNames(),
+                    networkDecoder.latestSnapshot()?.entities ?: clientState.entities,
+                )
             is SvcWeaponAnim ->
                 clientState =
                     clientState.copy(
@@ -533,6 +748,7 @@ class Simulation(bytes: ByteArray) {
         gaitTracks = HashMap()
         lastGaitTime = null
         sequenceChanges = HashMap()
+        effects.clear()
         recentCameras.clear()
         legacySimOrigin = Vector3.Zero.cpy()
         legacyViewHeight = 0f
@@ -717,6 +933,7 @@ private data class Checkpoint(
     val gaitTracks: Map<Int, GaitTrack>,
     val lastGaitTime: Double?,
     val sequenceChanges: Map<Int, SequenceChange>,
+    val effects: EffectState,
     val recentCameras: List<CameraSample>,
     val position: Position?,
     val reach: Double,

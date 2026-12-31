@@ -12,6 +12,7 @@ import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.Disposable
 import com.badlogic.gdx.utils.GdxRuntimeException
 import io.github.nanamochi.gsdem.gamedata.GameContent
+import io.github.nanamochi.gsdem.graphics.effect.EffectRenderer
 import io.github.nanamochi.gsdem.graphics.gl.Mesh
 import io.github.nanamochi.gsdem.graphics.gl.TextureCache
 import io.github.nanamochi.gsdem.graphics.model.ModelRenderer
@@ -46,7 +47,10 @@ internal class WorldRenderer(
     private val mapTextures: List<Texture>
     private val lightmapTexture: Texture
     private val mesh: Mesh?
-    private val modelRenderer = content?.let { ModelRenderer(it, world.lightTree) }
+    private val lightTree = world.lightTree
+    val hull = world.hull
+    private val modelRenderer = content?.let { ModelRenderer(it, lightTree) }
+    private val effectRenderer = content?.let { EffectRenderer(it) }
     private val camera =
         PerspectiveCamera(
                 90f,
@@ -185,7 +189,9 @@ internal class WorldRenderer(
             gammaUniform,
             origin,
             angles,
-        )
+        ) { flashes, guns ->
+            effectRenderer?.render(camera.combined, scene, origin, angles, flashes, guns)
+        }
         Gdx.gl20.glUseProgram(0)
         gl.glDisable(GL20.GL_DEPTH_TEST)
         gl.glDisable(GL20.GL_CULL_FACE)
@@ -235,6 +241,7 @@ internal class WorldRenderer(
 
         mesh?.dispose()
         modelRenderer?.dispose()
+        effectRenderer?.dispose()
         textures.dispose()
         shaderProgram.dispose()
     }

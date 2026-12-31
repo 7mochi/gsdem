@@ -9,11 +9,14 @@ import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.Disposable
 import com.badlogic.gdx.utils.GdxRuntimeException
 import io.github.nanamochi.gsdem.gamedata.GameContent
+import io.github.nanamochi.gsdem.gamedata.formats.Mdl
 import io.github.nanamochi.gsdem.gamedata.formats.loadMdl
+import io.github.nanamochi.gsdem.graphics.effect.RenderFlash
 import io.github.nanamochi.gsdem.graphics.gl.Mesh
 import io.github.nanamochi.gsdem.graphics.gl.TextureCache
 import io.github.nanamochi.gsdem.graphics.light.LightTree
 import io.github.nanamochi.gsdem.simulation.PresentedScene
+import kotlin.random.Random
 
 /** Draws studio models with CPU skinning. */
 internal class ModelRenderer(
@@ -33,6 +36,10 @@ internal class ModelRenderer(
     private val modelCache = HashMap<String, Model?>()
     private val modelTextures = HashMap<String, List<Texture>>()
     private val variants = HashMap<String, GpuModel?>()
+    private val animationStates = HashMap<Int, AnimationState>()
+    private val flashes = ArrayList<RenderFlash>()
+    private val guns = HashMap<Int, Vector3>()
+    private var lastRenderTime: Double? = null
     private var disposed = false
 
     init {
@@ -54,21 +61,67 @@ internal class ModelRenderer(
         gamma: FloatArray,
         eyeOrigin: Vector3,
         eyeAngles: Vector3,
+        afterWorld: (List<RenderFlash>, Map<Int, Vector3>) -> Unit = { _, _ -> },
     ) {
         val requested = models(scene)
-        if (requested.isEmpty()) return
-
         val eyeRight = angleRight(eyeAngles)
         val world = requested.filterNot { it.viewmodel }
         val viewmodel = requested.filter { it.viewmodel }
+        val time = scene.time
+        val since = lastRenderTime ?: Double.NEGATIVE_INFINITY
+        val dt = lastRenderTime?.let { (time - it).coerceIn(0.0, 1.0) } ?: 0.0
+        if (lastRenderTime != null && time < lastRenderTime!!) {
+            animationStates.clear()
+            flashes.clear()
+        }
+        flashes.removeAll {
+            it.born > time || !(it.born > since || time - it.born < 0.01)
+        }
+        lastRenderTime = time
+        guns.clear()
 
-        draw(viewProjection, world, lightStyles, gamma, eyeOrigin, eyeRight)
+        draw(
+            viewProjection,
+            world,
+            lightStyles,
+            gamma,
+            eyeOrigin,
+            eyeRight,
+            fireEvents = true,
+            collectOnly = false,
+            time = time,
+            dt = dt,
+        )
+        draw(
+            viewProjection,
+            viewmodel,
+            lightStyles,
+            gamma,
+            eyeOrigin,
+            eyeRight,
+            fireEvents = true,
+            collectOnly = true,
+            time = time,
+            dt = dt,
+        )
+        afterWorld(flashes, guns)
 
         if (viewmodel.isNotEmpty()) {
             Gdx.gl.glDepthMask(true)
             Gdx.gl.glClearDepthf(1f)
             Gdx.gl.glClear(GL20.GL_DEPTH_BUFFER_BIT)
-            draw(viewProjection, viewmodel, lightStyles, gamma, eyeOrigin, eyeRight)
+            draw(
+                viewProjection,
+                viewmodel,
+                lightStyles,
+                gamma,
+                eyeOrigin,
+                eyeRight,
+                fireEvents = false,
+                collectOnly = false,
+                time = time,
+                dt = dt,
+            )
         }
     }
 
@@ -79,6 +132,10 @@ internal class ModelRenderer(
         gamma: FloatArray,
         eyeOrigin: Vector3,
         eyeRight: Vector3,
+        fireEvents: Boolean,
+        collectOnly: Boolean,
+        time: Double,
+        dt: Double,
     ) {
         if (requested.isEmpty()) return
 
@@ -126,6 +183,25 @@ internal class ModelRenderer(
                         },
                     previous = request.previous,
                 ) ?: continue
+            if (fireEvents && request.events) {
+                fireAnimationEvents(
+                    request,
+                    model.mdl,
+                    frame,
+                    bones,
+                    time,
+                    dt,
+                )
+            }
+            if (request.events) {
+                val attachment = model.mdl.attachments.firstOrNull()
+                if (attachment != null) {
+                    val [_, boneIndex, origin] = attachment
+                    val bone = bones.getOrNull(boneIndex)
+                    if (bone != null) guns[request.holder] = bone.transformPoint(origin)
+                }
+            }
+            if (collectOnly) continue
 
             if (!boundShader) {
                 Gdx.gl.glDisable(GL20.GL_CULL_FACE)
@@ -143,14 +219,14 @@ internal class ModelRenderer(
             variant.mesh.updateVertices(variant.skin(bones, light, eyeOrigin, eyeRight))
             variant.mesh.bind()
 
-            for (batch in variant.batches) {
-                if (batch.additive) {
+            for ((texture, first, count, additive) in variant.batches) {
+                if (additive) {
                     Gdx.gl.glEnable(GL20.GL_BLEND)
                     Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE)
                 }
-                variant.textures.getOrNull(batch.texture)?.bind(0)
-                variant.mesh.render(batch.first, batch.count)
-                if (batch.additive) Gdx.gl.glDisable(GL20.GL_BLEND)
+                variant.textures.getOrNull(texture)?.bind(0)
+                variant.mesh.render(first, count)
+                if (additive) Gdx.gl.glDisable(GL20.GL_BLEND)
             }
 
             variant.mesh.unbind()
@@ -159,26 +235,147 @@ internal class ModelRenderer(
         if (boundShader) Gdx.gl20.glUseProgram(0)
     }
 
+    private fun fireAnimationEvents(
+        request: RenderModel,
+        model: Mdl,
+        frame: Double,
+        bones: List<BoneTransform>,
+        time: Double,
+        dt: Double,
+    ) {
+        val sequence =
+            model.sequences.getOrNull(request.sequence.coerceAtLeast(0))
+                ?: model.sequences.firstOrNull()
+                ?: return
+        val looping = sequence.flags and 0x01 != 0
+        val before = animationStates[request.holder]
+        if (request.viewmodel) {
+            val startedAt = request.startedAt ?: return
+            val same = before != null && before.startedAt == startedAt
+            val firedTo = if (before != null && same) before.firedTo else null
+            val step = dt * sequence.fps
+            val start =
+                if (!same && !looping) {
+                    -0.01
+                } else {
+                    val base = frame - step
+                    if (firedTo != null && (firedTo <= frame || !looping)) {
+                        maxOf(base, firedTo)
+                    } else {
+                        base
+                    }
+                }
+            if (dt > 0.0 || !same) {
+                emitEvents(request.holder, model, sequence, start, frame, bones, time)
+            }
+            animationStates[request.holder] =
+                AnimationState(
+                    sequence = request.sequence,
+                    startedAt = startedAt,
+                    animTime = 0f,
+                    cycle = 0f,
+                    firedTo = frame,
+                )
+        } else {
+            val begun =
+                before != null &&
+                    (before.sequence != request.sequence ||
+                        (request.frame < before.cycle && before.animTime != request.animTime))
+            val firedTo = if (before != null && !begun) before.firedTo else null
+            val step = dt * request.framerate * sequence.fps
+            val start =
+                if (begun && !looping) {
+                    -0.01
+                } else {
+                    val base = frame - step
+                    if (firedTo != null && (firedTo <= frame || !looping)) {
+                        maxOf(base, firedTo)
+                    } else {
+                        base
+                    }
+                }
+            if (dt > 0.0 || begun) {
+                emitEvents(request.holder, model, sequence, start, frame, bones, time)
+            }
+            animationStates[request.holder] =
+                AnimationState(
+                    sequence = request.sequence,
+                    startedAt = 0.0,
+                    animTime = request.animTime,
+                    cycle = request.frame,
+                    firedTo = frame,
+                )
+        }
+    }
+
+    private fun emitEvents(
+        holder: Int,
+        model: Mdl,
+        sequence: Mdl.Sequence,
+        start: Double,
+        end: Double,
+        bones: List<BoneTransform>,
+        time: Double,
+    ) {
+        for ([index, event] in sequence.events.withIndex()) {
+            val frame = event.frame.toDouble()
+            if (event.event < 5000 || frame <= start || frame > end) continue
+            val attachmentIndex =
+                when (event.event) {
+                    5001 -> 0
+                    5011 -> 1
+                    5021 -> 2
+                    5031 -> 3
+                    else -> continue
+                }
+            val [_, boneIndex, origin] = model.attachments.getOrNull(attachmentIndex) ?: continue
+            val bone = bones.getOrNull(boneIndex) ?: continue
+            val kind = event.options.trim().toIntOrNull() ?: 0
+            val sprite = ((kind % 10) % 3).let { if (it < 0) -it else it }
+            val scale =
+                when (val value = (kind / 10).toFloat() * 0.1f) {
+                    0f -> 0.5f
+                    else -> value
+                }
+            val seed = (time.toRawBits() * 31 xor (holder.toLong() + 1) xor index.toLong()).toInt()
+            flashes.add(
+                RenderFlash(
+                    sprite = "sprites/muzzleflash${sprite + 1}.spr",
+                    origin = bone.transformPoint(origin),
+                    scale = scale,
+                    frame = Random(seed).nextInt(),
+                    born = time,
+                )
+            )
+        }
+    }
+
     private fun models(scene: PresentedScene): List<RenderModel> {
         val result = ArrayList<RenderModel>()
 
-        for (presented in scene.entities) {
-            val entity = presented.entity
+        for ((entity, origin, angles, gait, change) in scene.entities) {
             if (entity.number == 0 || entity.number == scene.viewEntity) continue
             if ((entity.floatField("effects").toLong() and 128L) != 0L) continue
 
             val player = scene.players.firstOrNull { it.slot + 1 == entity.number }
             val gaitSequence = entity.intField("gaitsequence")
-            val gait = presented.gait
 
-            val playerPath =
-                player?.model?.takeIf { it.isNotBlank() }?.let { "models/player/$it/$it.mdl" }
             val modelIndex = entity.intField("modelindex")
             val modelPath =
-                playerPath ?: scene.modelNames[modelIndex]?.replace('\\', '/') ?: continue
-            if (!modelPath.endsWith(".mdl")) continue
+                if (player?.model != null) {
+                    val name = player.model
+                    val named = "models/player/$name/$name.mdl"
+                    when {
+                        load(named) != null -> named
+                        load("models/player.mdl") != null -> "models/player.mdl"
+                        else -> continue
+                    }
+                } else {
+                    scene.modelNames[modelIndex]?.replace('\\', '/')?.takeIf {
+                        it.endsWith(".mdl")
+                    } ?: continue
+                }
 
-            val change = presented.change
             val previous =
                 if (change != null && change.at != 0f) {
                     PreviousPose(
@@ -202,8 +399,8 @@ internal class ModelRenderer(
                     framerate = entity.floatField("framerate"),
                     body = entity.intField("body"),
                     skin = entity.intField("skin"),
-                    origin = presented.origin,
-                    angles = presented.angles,
+                    origin = origin,
+                    angles = angles,
                     controllers = List(4) { entity.floatField("controller[$it]") },
                     blending = List(2) { entity.floatField("blending[$it]") },
                     player = player != null,
@@ -213,15 +410,35 @@ internal class ModelRenderer(
                     gaitDistance = gait?.distance?.toFloat() ?: 0f,
                     gaitElapsed = gait?.elapsed?.toFloat() ?: 0f,
                     previous = previous,
+                    holder = entity.number,
+                    animTime = entity.floatField("animtime"),
+                )
+            )
+        }
+
+        for ([model, origin, _, angles] in scene.shells) {
+            result.add(
+                RenderModel(
+                    path = model,
+                    sequence = 0,
+                    frame = 0f,
+                    elapsed = 0f,
+                    framerate = 1f,
+                    body = 0,
+                    skin = 0,
+                    origin = origin,
+                    angles = angles,
+                    controllers = List(4) { 127f },
+                    blending = List(2) { 0f },
+                    holder = 0,
+                    events = false,
                 )
             )
         }
 
         val viewModelPath =
-            scene.status.let { status ->
-                scene.modelNames[status.viewModel]?.replace('\\', '/')?.takeIf {
-                    it.endsWith(".mdl") && status.health > 0
-                }
+            scene.modelNames[scene.status.viewModel]?.replace('\\', '/')?.takeIf {
+                it.endsWith(".mdl") && scene.status.health > 0
             }
 
         if (viewModelPath != null) {
@@ -247,6 +464,8 @@ internal class ModelRenderer(
                     controllers = List(4) { 127f },
                     blending = List(2) { 0f },
                     viewmodel = true,
+                    holder = -1,
+                    startedAt = animation?.startedAt,
                 )
             )
         }
@@ -382,7 +601,7 @@ private class GpuModel(
     ): FloatArray {
         val out = FloatArray(template.size * 8)
         val chromeAxes = HashMap<Int, Pair<Vector3, Vector3>>()
-        for ((index, vertex) in template.withIndex()) {
+        for ([index, vertex] in template.withIndex()) {
             val bone = bones.getOrNull(vertex.bone)
             val point = bone?.transformPoint(vertex.point) ?: vertex.point
             val normal =
@@ -401,12 +620,12 @@ private class GpuModel(
                             matrix[1, 3].toFloat(),
                             matrix[2, 3].toFloat(),
                         )
-                    val axes =
+                    val [right, up] =
                         chromeAxes.getOrPut(vertex.normalBone) {
                             chromeAxes(boneOrigin, eyeOrigin, eyeRight)
                         }
-                    u = (axes.first.dot(normal) + 1f) * vertex.scaleU
-                    v = (axes.second.dot(normal) + 1f) * vertex.scaleV
+                    u = (right.dot(normal) + 1f) * vertex.scaleU
+                    v = (up.dot(normal) + 1f) * vertex.scaleV
                 }
             }
             val at = index * 8
@@ -443,6 +662,18 @@ private data class RenderModel(
     val gaitElapsed: Float = 0f,
     val viewmodel: Boolean = false,
     val previous: PreviousPose? = null,
+    val holder: Int = 0,
+    val startedAt: Double? = null,
+    val animTime: Float = 0f,
+    val events: Boolean = true,
+)
+
+private data class AnimationState(
+    val sequence: Int,
+    val startedAt: Double,
+    val animTime: Float,
+    val cycle: Float,
+    val firedTo: Double,
 )
 
 private fun angleRight(angles: Vector3): Vector3 {

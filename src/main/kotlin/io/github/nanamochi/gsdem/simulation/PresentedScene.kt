@@ -1,12 +1,17 @@
 package io.github.nanamochi.gsdem.simulation
 
 import com.badlogic.gdx.math.Vector3
+import io.github.nanamochi.gsdem.simulation.state.BeamEffect
 import io.github.nanamochi.gsdem.simulation.state.Camera
 import io.github.nanamochi.gsdem.simulation.state.EntityState
 import io.github.nanamochi.gsdem.simulation.state.Gait
 import io.github.nanamochi.gsdem.simulation.state.PlayerInfo
 import io.github.nanamochi.gsdem.simulation.state.SequenceChange
+import io.github.nanamochi.gsdem.simulation.state.ShellEffect
+import io.github.nanamochi.gsdem.simulation.state.SpriteEffect
 import io.github.nanamochi.gsdem.simulation.state.Status
+import io.github.nanamochi.gsdem.simulation.state.StreakEffect
+import io.github.nanamochi.gsdem.simulation.state.TrailEffect
 import io.github.nanamochi.gsdem.simulation.state.ViewModelAnimation
 
 /** Entity transform, gait and sequence change. */
@@ -29,4 +34,9 @@ data class PresentedScene(
     val status: Status,
     val viewModelAnimation: ViewModelAnimation?,
     val modelNames: Map<Int, String>,
+    val sprites: List<SpriteEffect> = emptyList(),
+    val beams: List<BeamEffect> = emptyList(),
+    val trails: List<TrailEffect> = emptyList(),
+    val streaks: List<StreakEffect> = emptyList(),
+    val shells: List<ShellEffect> = emptyList(),
 )

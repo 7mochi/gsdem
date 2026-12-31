@@ -1,0 +1,145 @@
+package io.github.nanamochi.gsdem.simulation.state
+
+import com.badlogic.gdx.math.Vector3
+
+/** Effect state kept by the simulation. */
+internal class EffectState {
+    val sprites = ArrayList<SpriteEffect>()
+    val beams = ArrayList<BeamEffect>()
+    val trails = ArrayList<TrailEffect>()
+    val streaks = ArrayList<StreakEffect>()
+    val shells = ArrayList<ShellEffect>()
+    val tracerCounts = HashMap<Int, Int>()
+
+    fun copy(): EffectState =
+        EffectState().also { copy ->
+            sprites.mapTo(copy.sprites) {
+                it.copy(
+                    origin = it.origin.cpy(),
+                    velocity = it.velocity.cpy(),
+                    color = it.color.cpy(),
+                )
+            }
+            beams.mapTo(copy.beams) {
+                it.copy(
+                    start = it.start.cpy(),
+                    end = it.end.cpy(),
+                    color = it.color.cpy(),
+                )
+            }
+            trails.mapTo(copy.trails) { it.copy() }
+            streaks.mapTo(copy.streaks) {
+                it.copy(
+                    origin = it.origin.cpy(),
+                    velocity = it.velocity.cpy(),
+                    color = it.color.cpy(),
+                )
+            }
+            shells.mapTo(copy.shells) {
+                it.copy(
+                    origin = it.origin.cpy(),
+                    velocity = it.velocity.cpy(),
+                    angles = it.angles.cpy(),
+                    spin = it.spin.cpy(),
+                )
+            }
+            copy.tracerCounts.putAll(tracerCounts)
+        }
+
+    fun clear() {
+        sprites.clear()
+        beams.clear()
+        trails.clear()
+        streaks.clear()
+        shells.clear()
+        tracerCounts.clear()
+    }
+}
+
+/** A temporary sprite drawn in the world. */
+data class SpriteEffect(
+    val sprite: String,
+    val origin: Vector3,
+    val born: Double,
+    val life: Double,
+    val velocity: Vector3 = Vector3.Zero.cpy(),
+    val scale: Float = 1f,
+    val color: Vector3 = Vector3(1f, 1f, 1f),
+    val alpha: Float = 1f,
+    val additive: Boolean = false,
+    val paletteColor: Int? = null,
+    val animate: Boolean = false,
+    val frame: Float = 0f,
+    val frameRate: Float = 0f,
+    val gravity: Float = 0f,
+    val fadeOut: Boolean = false,
+    val randomFrame: Boolean = false,
+    val fadeDuration: Float = 0f,
+)
+
+/** A temporary sprite stretched between two points. */
+data class BeamEffect(
+    val sprite: String,
+    val start: Vector3,
+    val end: Vector3,
+    val width: Float,
+    val color: Vector3,
+    val born: Double,
+    val life: Double,
+    val alpha: Float = 1f,
+    val gunHolder: Int? = null,
+    val scroll: Float = 0f,
+)
+
+/** One point of a stationary sprite trail. */
+data class TrailPoint(
+    val origin: Vector3,
+    val expires: Double,
+)
+
+/** A temporary sprite following an entity. */
+class TrailEffect(
+    val sprite: String,
+    val entity: Int,
+    val width: Float,
+    val color: Vector3,
+    val life: Double,
+    val points: ArrayDeque<TrailPoint> = ArrayDeque(),
+    var head: Vector3? = null,
+) {
+    fun copy(): TrailEffect =
+        TrailEffect(
+            sprite = sprite,
+            entity = entity,
+            width = width,
+            color = color.cpy(),
+            life = life,
+            points = ArrayDeque(points.map { it.copy(origin = it.origin.cpy()) }),
+            head = head?.cpy(),
+        )
+}
+
+/** A short additive streak that moves along its velocity. */
+data class StreakEffect(
+    val origin: Vector3,
+    val velocity: Vector3,
+    val color: Vector3,
+    val width: Float,
+    val alpha: Float,
+    val lengthFactor: Float,
+    val born: Double,
+    val die: Double,
+    val spark: Boolean = false,
+)
+
+/** A thrown shell model. */
+data class ShellEffect(
+    val model: String,
+    val origin: Vector3,
+    val velocity: Vector3,
+    val angles: Vector3,
+    val spin: Vector3,
+    val born: Double,
+    val life: Double,
+    val stopped: Boolean = false,
+)

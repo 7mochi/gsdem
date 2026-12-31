@@ -90,6 +90,7 @@ internal class ViewerScreen(
     private var disposed = false
 
     init {
+        simulation.hull = renderer.hull
         simulation.advanceTo(0.0)
         val backButton =
             skin.textButton(localization["viewer.back"], "icon", small = true).apply {
