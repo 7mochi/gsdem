@@ -3,6 +3,7 @@ package io.github.nanamochi.gsdem.simulation
 import com.badlogic.gdx.math.Vector3
 import io.github.nanamochi.gsdem.simulation.state.BeamEffect
 import io.github.nanamochi.gsdem.simulation.state.Camera
+import io.github.nanamochi.gsdem.simulation.state.DecalEffect
 import io.github.nanamochi.gsdem.simulation.state.EntityState
 import io.github.nanamochi.gsdem.simulation.state.Gait
 import io.github.nanamochi.gsdem.simulation.state.PlayerInfo
@@ -39,4 +40,6 @@ data class PresentedScene(
     val trails: List<TrailEffect> = emptyList(),
     val streaks: List<StreakEffect> = emptyList(),
     val shells: List<ShellEffect> = emptyList(),
+    val decals: List<DecalEffect> = emptyList(),
+    val decalRevision: Long = 0L,
 )

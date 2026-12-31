@@ -1,0 +1,59 @@
+#version 150
+
+in vec2 v_uv;
+in vec2 v_lightmapUv;
+flat in float v_styleStep;
+flat in vec4 v_styles;
+
+uniform sampler2D u_texture;
+uniform sampler2D u_lightmap;
+uniform float u_lightStyles[65];
+uniform vec4 u_gamma;
+uniform vec4 u_lightParams;
+
+out vec4 fragColor;
+
+vec3 lightTable(vec3 value) {
+    vec3 f = pow(max(value, vec3(0.0)), vec3(u_gamma.y));
+    if (u_lightParams.x > 1.0) {
+        f = f * u_lightParams.x;
+    }
+    float knee = u_gamma.w;
+    vec3 low = f / knee * 0.125;
+    vec3 high = (f - knee) / (1.0 - knee) * 0.875 + 0.125;
+    f = mix(high, low, step(f, vec3(knee)));
+    return pow(max(f, vec3(0.0)), vec3(u_gamma.z));
+}
+
+vec3 lightmapLight(vec3 light) {
+    vec3 index = min(light * 1020.0 * u_lightParams.y, vec3(1023.0));
+    return lightTable(index / 1023.0) * u_lightParams.z;
+}
+
+void main() {
+    vec4 albedo = texture(u_texture, v_uv);
+
+    vec3 light = vec3(0.0);
+    float s0 = v_styles.x;
+    if (s0 < 254.5) {
+        light += texture(u_lightmap, v_lightmapUv).rgb * u_lightStyles[int(s0)];
+    }
+    float s1 = v_styles.y;
+    if (s1 < 254.5) {
+        light += texture(u_lightmap, v_lightmapUv + vec2(v_styleStep, 0.0)).rgb *
+            u_lightStyles[int(s1)];
+    }
+    float s2 = v_styles.z;
+    if (s2 < 254.5) {
+        light += texture(u_lightmap, v_lightmapUv + vec2(v_styleStep * 2.0, 0.0)).rgb *
+            u_lightStyles[int(s2)];
+    }
+    float s3 = v_styles.w;
+    if (s3 < 254.5) {
+        light += texture(u_lightmap, v_lightmapUv + vec2(v_styleStep * 3.0, 0.0)).rgb *
+            u_lightStyles[int(s3)];
+    }
+
+    vec3 lit = min(albedo.rgb * lightmapLight(light), vec3(1.0));
+    fragColor = vec4(lit, albedo.a);
+}

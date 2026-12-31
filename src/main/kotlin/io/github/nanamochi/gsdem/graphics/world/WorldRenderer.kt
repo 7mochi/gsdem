@@ -12,9 +12,11 @@ import com.badlogic.gdx.math.Vector3
 import com.badlogic.gdx.utils.Disposable
 import com.badlogic.gdx.utils.GdxRuntimeException
 import io.github.nanamochi.gsdem.gamedata.GameContent
+import io.github.nanamochi.gsdem.gamedata.formats.Wad
 import io.github.nanamochi.gsdem.graphics.effect.EffectRenderer
 import io.github.nanamochi.gsdem.graphics.gl.Mesh
 import io.github.nanamochi.gsdem.graphics.gl.TextureCache
+import io.github.nanamochi.gsdem.graphics.gl.TextureImage
 import io.github.nanamochi.gsdem.graphics.model.ModelRenderer
 import io.github.nanamochi.gsdem.simulation.PresentedScene
 import kotlin.math.atan
@@ -23,7 +25,7 @@ import kotlin.math.pow
 import kotlin.math.tan
 
 internal class WorldRenderer(
-    world: World,
+    private val world: World,
     private val background: Color,
     content: GameContent? = null,
 ) : Disposable {
@@ -31,6 +33,11 @@ internal class WorldRenderer(
         ShaderProgram(
             Gdx.files.internal("shaders/world.vert").readString(),
             Gdx.files.internal("shaders/world.frag").readString(),
+        )
+    private val decalShaderProgram =
+        ShaderProgram(
+            Gdx.files.internal("shaders/world.vert").readString(),
+            Gdx.files.internal("shaders/decal.frag").readString(),
         )
     private val uniformViewProjection: Int
     private val uniformModel: Int
@@ -40,13 +47,39 @@ internal class WorldRenderer(
     private val uniformTime: Int
     private val uniformGamma: Int
     private val uniformLightParams: Int
+    private val uniformDecalViewProjection: Int
+    private val uniformDecalModel: Int
+    private val uniformDecalTexture: Int
+    private val uniformDecalLightmap: Int
+    private val uniformDecalLightStyles: Int
+    private val uniformDecalGamma: Int
+    private val uniformDecalLightParams: Int
     private val gammaUniform = Gamma().uniform()
     private val textures = TextureCache()
+    private val worldAttributes =
+        listOf(
+            Mesh.Attribute("a_position", 3, 0),
+            Mesh.Attribute("a_uv", 2, 12),
+            Mesh.Attribute("a_lightmapUv", 2, 20),
+            Mesh.Attribute("a_styleStep", 1, 28),
+            Mesh.Attribute("a_styles", 4, 32),
+            Mesh.Attribute("a_flags", 1, 48),
+        )
     private val worldModels: List<Batch> = world.models.getOrNull(0).orEmpty()
     private val brushModels: List<List<Batch>> = world.models
     private val mapTextures: List<Texture>
     private val lightmapTexture: Texture
     private val mesh: Mesh?
+    private val decalWad = runCatching {
+        content?.read("decals.wad")
+    }
+        .getOrNull()
+        ?.let { runCatching { Wad(it) }.getOrNull() }
+    private val decalNames = HashMap<String, Int>()
+    private val decalImages = HashMap<Int, DecalImage?>()
+    private var decalMesh: Mesh? = null
+    private var decalRevision: Long = -1L
+    private val decalBatches = ArrayList<DecalBatch>()
     private val lightTree = world.lightTree
     val hull = world.hull
     private val modelRenderer = content?.let { ModelRenderer(it, lightTree) }
@@ -72,6 +105,11 @@ internal class WorldRenderer(
             shaderProgram.dispose()
             throw GdxRuntimeException("Failed to compile world shader: ${shaderProgram.log}")
         }
+        if (!decalShaderProgram.isCompiled) {
+            shaderProgram.dispose()
+            decalShaderProgram.dispose()
+            throw GdxRuntimeException("Failed to compile decal shader: ${decalShaderProgram.log}")
+        }
 
         uniformViewProjection = shaderProgram.fetchUniformLocation("u_viewProjection", false)
         uniformModel = shaderProgram.fetchUniformLocation("u_model", false)
@@ -81,6 +119,18 @@ internal class WorldRenderer(
         uniformTime = shaderProgram.fetchUniformLocation("u_time", false)
         uniformGamma = shaderProgram.fetchUniformLocation("u_gamma", false)
         uniformLightParams = shaderProgram.fetchUniformLocation("u_lightParams", false)
+        uniformDecalViewProjection =
+            decalShaderProgram.fetchUniformLocation("u_viewProjection", false)
+        uniformDecalModel = decalShaderProgram.fetchUniformLocation("u_model", false)
+        uniformDecalTexture = decalShaderProgram.fetchUniformLocation("u_texture", false)
+        uniformDecalLightmap = decalShaderProgram.fetchUniformLocation("u_lightmap", false)
+        uniformDecalLightStyles = decalShaderProgram.fetchUniformLocation("u_lightStyles[0]", false)
+        uniformDecalGamma = decalShaderProgram.fetchUniformLocation("u_gamma", false)
+        uniformDecalLightParams = decalShaderProgram.fetchUniformLocation("u_lightParams", false)
+        decalWad?.entries?.forEachIndexed { index, entry ->
+            val name = entry.name.lowercase()
+            if (name !in decalNames) decalNames[name] = index
+        }
 
         mapTextures =
             world.textures.map { image ->
@@ -105,15 +155,7 @@ internal class WorldRenderer(
                     indices = world.indices,
                     program = shaderProgram,
                     strideBytes = WORLD_VERTEX_FLOATS * 4,
-                    attributes =
-                        listOf(
-                            Mesh.Attribute("a_position", 3, 0),
-                            Mesh.Attribute("a_uv", 2, 12),
-                            Mesh.Attribute("a_lightmapUv", 2, 20),
-                            Mesh.Attribute("a_styleStep", 1, 28),
-                            Mesh.Attribute("a_styles", 4, 32),
-                            Mesh.Attribute("a_flags", 1, 48),
-                        ),
+                    attributes = worldAttributes,
                 )
             } else {
                 null
@@ -137,6 +179,7 @@ internal class WorldRenderer(
             resize(viewWidth, viewHeight)
         }
         applyCamera(origin, angles, fov)
+        if (scene.decalRevision != decalRevision) rebuildDecals(scene)
         val gl = Gdx.gl
 
         gl.glViewport(0, 0, viewWidth, viewHeight)
@@ -182,6 +225,7 @@ internal class WorldRenderer(
         }
         shaderProgram.setUniformMatrix(uniformModel, identity)
         mesh?.unbind()
+        drawDecals(scene)
         modelRenderer?.render(
             camera.combined,
             scene,
@@ -225,6 +269,135 @@ internal class WorldRenderer(
         return result
     }
 
+    private fun rebuildDecals(scene: PresentedScene) {
+        decalRevision = scene.decalRevision
+        decalMesh?.dispose()
+        decalMesh = null
+        decalBatches.clear()
+
+        val chunks = ArrayList<FloatArray>()
+        var vertexCount = 0
+        for ([_, number, name, model, _, origin, _] in scene.decals) {
+            val index = if (name != null) decalNames[name.lowercase()] ?: continue else number
+            val [_, width, height] = decalImage(index) ?: continue
+            val modelIndex = model ?: 0
+            val size = floatArrayOf(width.toFloat(), height.toFloat())
+            val vertices = world.decal(modelIndex, origin, size)
+            val count = vertices.size / WORLD_VERTEX_FLOATS
+            if (count == 0) continue
+
+            val first = vertexCount
+            chunks.add(vertices)
+            vertexCount += count
+            val last = decalBatches.lastOrNull()
+            if (last != null && last.model == modelIndex && last.texture == index) {
+                decalBatches[decalBatches.lastIndex] = last.copy(count = last.count + count)
+            } else {
+                decalBatches.add(
+                    DecalBatch(
+                        model = modelIndex,
+                        texture = index,
+                        first = first,
+                        count = count,
+                    )
+                )
+            }
+        }
+        if (vertexCount == 0) return
+
+        val vertices = FloatArray(vertexCount * WORLD_VERTEX_FLOATS)
+        var offset = 0
+        for (chunk in chunks) {
+            chunk.copyInto(vertices, offset)
+            offset += chunk.size
+        }
+        decalMesh =
+            Mesh(
+                vertices = vertices,
+                indices = IntArray(vertexCount) { it },
+                program = decalShaderProgram,
+                strideBytes = WORLD_VERTEX_FLOATS * 4,
+                attributes = worldAttributes,
+            )
+    }
+
+    private fun decalImage(index: Int): DecalImage? {
+        if (decalImages.containsKey(index)) return decalImages[index]
+        val graphics = decalWad?.let { wad ->
+            wad.entries.getOrNull(index)?.let { entry ->
+                runCatching {
+                    val mip = wad.mipTexture(entry)
+                    val image =
+                        TextureImage(
+                            key = "decal/$index",
+                            width = mip.width,
+                            height = mip.height,
+                            pixels = mip.toDecalRgba(),
+                        )
+                    val texture =
+                        textures.get(
+                            key = image.key,
+                            image = image,
+                            mipmaps = false,
+                            wrap = Texture.TextureWrap.ClampToEdge,
+                        )
+                    DecalImage(texture, mip.width, mip.height)
+                }
+                    .getOrNull()
+            }
+        }
+        decalImages[index] = graphics
+        return graphics
+    }
+
+    private fun drawDecals(scene: PresentedScene) {
+        val mesh = decalMesh ?: return
+        val gl = Gdx.gl
+        decalShaderProgram.bind()
+        decalShaderProgram.setUniformMatrix(uniformDecalViewProjection, camera.combined)
+        decalShaderProgram.setUniformi(uniformDecalTexture, 0)
+        decalShaderProgram.setUniformi(uniformDecalLightmap, 1)
+        decalShaderProgram.setUniform4fv(uniformDecalGamma, gammaUniform, 0, 4)
+        decalShaderProgram.setUniform4fv(uniformDecalLightParams, gammaUniform, 4, 4)
+        decalShaderProgram.setUniform1fv(
+            uniformDecalLightStyles,
+            lightStyles,
+            0,
+            lightStyles.size,
+        )
+        gl.glEnable(GL20.GL_BLEND)
+        gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
+        gl.glDepthMask(false)
+        gl.glDisable(GL20.GL_CULL_FACE)
+        lightmapTexture.bind(1)
+        mesh.bind()
+
+        decalShaderProgram.setUniformMatrix(uniformDecalModel, identity)
+        for ([model, textureIndex, first, count] in decalBatches) {
+            if (model != 0) continue
+            val texture = decalImage(textureIndex)?.texture ?: continue
+            texture.bind(0)
+            mesh.render(first, count)
+        }
+        for (brush in brushes(scene)) {
+            decalShaderProgram.setUniformMatrix(
+                uniformDecalModel,
+                entityMatrix(brush.origin, brush.angles),
+            )
+            for ([model, textureIndex, first, count] in decalBatches) {
+                if (model != brush.model) continue
+                val texture = decalImage(textureIndex)?.texture ?: continue
+                texture.bind(0)
+                mesh.render(first, count)
+            }
+        }
+
+        mesh.unbind()
+        gl.glDepthMask(true)
+        gl.glEnable(GL20.GL_CULL_FACE)
+        gl.glDisable(GL20.GL_BLEND)
+    }
+
     fun resize(
         width: Int,
         height: Int,
@@ -240,10 +413,12 @@ internal class WorldRenderer(
         disposed = true
 
         mesh?.dispose()
+        decalMesh?.dispose()
         modelRenderer?.dispose()
         effectRenderer?.dispose()
         textures.dispose()
         shaderProgram.dispose()
+        decalShaderProgram.dispose()
     }
 
     private fun applyCamera(
@@ -317,6 +492,19 @@ private fun entityMatrix(
 }
 
 private data class RenderBrush(val model: Int, val origin: Vector3, val angles: Vector3)
+
+private data class DecalBatch(
+    val model: Int,
+    val texture: Int,
+    val first: Int,
+    val count: Int,
+)
+
+private data class DecalImage(
+    val texture: Texture,
+    val width: Int,
+    val height: Int,
+)
 
 private data class Gamma(
     val gamma: Float = 2.5f,

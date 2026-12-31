@@ -9,12 +9,15 @@ import io.github.nanamochi.gsdem.graphics.light.LightTree
 import io.github.nanamochi.gsdem.simulation.Hull
 import io.github.nanamochi.gsdem.simulation.Materials
 import io.github.nanamochi.gsdem.simulation.buildHull
+import kotlin.math.abs
 import kotlin.math.max
 
 internal const val WORLD_VERTEX_FLOATS = 13
 internal const val ATLAS_WIDTH = 2048
 internal const val LUXEL = 16f
 internal const val FULL_BRIGHT = 64
+private const val DECAL_DISTANCE = 4f
+private const val DECAL_LIFT = 0.1f
 
 internal class World(
     bsp: Bsp,
@@ -28,6 +31,8 @@ internal class World(
     val missingTextures: List<String>
     val lightTree: LightTree = LightTree(bsp)
     val hull: Hull
+    private val atlasHeight: Int
+    private val surfaces: List<MutableList<WorldSurface>>
 
     init {
         val materials =
@@ -115,6 +120,10 @@ internal class World(
                 val points = bsp.facePoints(face) ?: continue
                 if (points.size < 3) continue
 
+                val normal =
+                    bsp.planes.getOrNull(face.plane)?.normal?.let {
+                        if (face.planeSide != 0) Vector3(it).scl(-1f) else Vector3(it)
+                    } ?: Vector3.Zero
                 val warp = name.startsWith("!") || (info.flags and 1) != 0
                 val scroll = modelIndex > 0 && lowerName.startsWith("scroll")
                 val twoSided = modelIndex > 0 && warp
@@ -134,18 +143,20 @@ internal class World(
                         warp = warp,
                         scroll = scroll,
                         twoSided = twoSided,
+                        normal = normal,
                     )
                 )
             }
         }
 
-        val atlasHeight = MathUtils.nextPowerOfTwo(max(packer.height, 4))
+        atlasHeight = MathUtils.nextPowerOfTwo(max(packer.height, 4))
         val atlasPixels = ByteArray(ATLAS_WIDTH * atlasHeight * 4)
         fillAtlas(atlasPixels, lights)
+        surfaces = List(bsp.models.size) { ArrayList() }
 
         val vertices = ArrayList<Float>()
         val indicesByModel = List(bsp.models.size) { LinkedHashMap<Int, ArrayList<Int>>() }
-        for ([model, texture, points, info, light, warp, scroll, twoSided] in polygons) {
+        for ([model, texture, points, info, light, warp, scroll, twoSided, normal] in polygons) {
             val [_, textureWidth, textureHeight, _] = textures[texture]
             val base = vertices.size / WORLD_VERTEX_FLOATS
             val styleStep =
@@ -157,6 +168,21 @@ internal class World(
                     scroll -> 2f
                     else -> 0f
                 }
+            if (!warp) {
+                surfaces[model].add(
+                    WorldSurface(
+                        points = points,
+                        normal = normal,
+                        sAxis = info.sAxis,
+                        sShift = info.sShift,
+                        tAxis = info.tAxis,
+                        tShift = info.tShift,
+                        light = light,
+                        styleStep = styleStep,
+                        styles = styles,
+                    )
+                )
+            }
 
             for (point in points) {
                 val s =
@@ -236,6 +262,30 @@ internal class World(
                 pixels = atlasPixels,
             )
         this.missingTextures = missingNames.distinct()
+    }
+
+    fun decal(
+        model: Int,
+        centre: Vector3,
+        size: FloatArray,
+    ): FloatArray {
+        val list = surfaces.getOrNull(model) ?: return FloatArray(0)
+        var total = 0
+        val parts = ArrayList<FloatArray>()
+        for (surface in list) {
+            val part = surface.decal(centre, size, atlasHeight)
+            if (part.isNotEmpty()) {
+                parts.add(part)
+                total += part.size
+            }
+        }
+        val out = FloatArray(total)
+        var at = 0
+        for (part in parts) {
+            part.copyInto(out, at)
+            at += part.size
+        }
+        return out
     }
 
     private fun faceLight(
@@ -323,6 +373,37 @@ internal class World(
     }
 }
 
+private fun decalClip(
+    polygon: List<DecalCorner>,
+    axis: Int,
+    keep: (Float) -> Float,
+): List<DecalCorner> {
+    val out = ArrayList<DecalCorner>(polygon.size + 2)
+    for (index in polygon.indices) {
+        val [aPosition, aU, aV] = polygon[index]
+        val [bPosition, bU, bV] = polygon[(index + 1) % polygon.size]
+        val da = keep(if (axis == 0) aU else aV)
+        val db = keep(if (axis == 0) bU else bV)
+        if (da >= 0f) out.add(DecalCorner(aPosition, aU, aV))
+        if ((da >= 0f) != (db >= 0f)) {
+            val f = da / (da - db)
+            out.add(
+                DecalCorner(
+                    position = Vector3(aPosition).lerp(bPosition, f),
+                    u = aU + (bU - aU) * f,
+                    v = aV + (bV - aV) * f,
+                )
+            )
+        }
+    }
+    return out
+}
+
+private fun normalOf(value: Vector3): Vector3? {
+    val length = value.len()
+    return if (length > 1e-6f) Vector3(value).scl(1f / length) else null
+}
+
 internal data class Batch(
     val texture: Int,
     val first: Int,
@@ -349,6 +430,7 @@ private data class Polygon(
     val warp: Boolean,
     val scroll: Boolean,
     val twoSided: Boolean,
+    val normal: Vector3,
 )
 
 private class ShelfPacker(private val width: Int) {
@@ -374,5 +456,91 @@ private class ShelfPacker(private val width: Int) {
         row = max(row, height)
 
         return at
+    }
+}
+
+private data class DecalCorner(
+    val position: Vector3,
+    val u: Float,
+    val v: Float,
+)
+
+private data class WorldSurface(
+    val points: List<Vector3>,
+    val normal: Vector3,
+    val sAxis: Vector3,
+    val sShift: Float,
+    val tAxis: Vector3,
+    val tShift: Float,
+    val light: FaceLight?,
+    val styleStep: Float,
+    val styles: FloatArray,
+) {
+    fun decal(
+        centre: Vector3,
+        size: FloatArray,
+        atlasHeight: Int,
+    ): FloatArray {
+        val plane = normal.dot(points[0])
+        if (abs(normal.dot(centre) - plane) > DECAL_DISTANCE) return FloatArray(0)
+        val down = normalOf(Vector3(normal).crs(sAxis)) ?: return FloatArray(0)
+        if (down.dot(tAxis) < 0f) down.scl(-1f)
+        val right = normalOf(Vector3(down).crs(normal)) ?: return FloatArray(0)
+        if (right.dot(sAxis) < 0f) right.scl(-1f)
+
+        val corners = points.map { point ->
+            val delta = Vector3(point).sub(centre)
+            DecalCorner(
+                position = Vector3(point),
+                u = delta.dot(right) / size[0] + 0.5f,
+                v = delta.dot(down) / size[1] + 0.5f,
+            )
+        }
+        var cut = corners
+        for (axis in 0..1) {
+            cut = decalClip(cut, axis) { it }
+            cut = decalClip(cut, axis) { 1f - it }
+            if (cut.size < 3) return FloatArray(0)
+        }
+
+        val out = FloatArray((cut.size - 2) * 3 * WORLD_VERTEX_FLOATS)
+        var at = 0
+        fun put(corner: DecalCorner) {
+            val point = corner.position
+            val s = point.x * sAxis.x + point.y * sAxis.y + point.z * sAxis.z + sShift
+            val t = point.x * tAxis.x + point.y * tAxis.y + point.z * tAxis.z + tShift
+            val lightmapS =
+                if (light != null) {
+                    (light.x + 1f - light.minS + 0.5f + s / LUXEL) / ATLAS_WIDTH
+                } else {
+                    1.5f / ATLAS_WIDTH
+                }
+            val lightmapT =
+                if (light != null) {
+                    (light.y + 1f - light.minT + 0.5f + t / LUXEL) / atlasHeight
+                } else {
+                    1.5f / atlasHeight
+                }
+            out[at] = point.x + normal.x * DECAL_LIFT
+            out[at + 1] = point.y + normal.y * DECAL_LIFT
+            out[at + 2] = point.z + normal.z * DECAL_LIFT
+            out[at + 3] = corner.u
+            out[at + 4] = corner.v
+            out[at + 5] = lightmapS
+            out[at + 6] = lightmapT
+            out[at + 7] = styleStep
+            out[at + 8] = styles[0]
+            out[at + 9] = styles[1]
+            out[at + 10] = styles[2]
+            out[at + 11] = styles[3]
+            out[at + 12] = 0f
+            at += WORLD_VERTEX_FLOATS
+        }
+        for (index in 1 until cut.size - 1) {
+            put(cut[0])
+            put(cut[index])
+            put(cut[index + 1])
+        }
+        return out
     }
 }

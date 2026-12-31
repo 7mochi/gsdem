@@ -105,6 +105,24 @@ data class MipTexture(
         return rgba
     }
 
+    /** Decal pixels in RGBA8. */
+    fun toDecalRgba(): ByteArray {
+        val colour = if (palette.size > 255) palette.rgb(255) else 0
+        val red = ((colour ushr 16) and 0xFF).toByte()
+        val green = ((colour ushr 8) and 0xFF).toByte()
+        val blue = (colour and 0xFF).toByte()
+        val pixels = ByteArray(indices.size * 4)
+        for (index in indices.indices) {
+            val at = index * 4
+            pixels[at] = red
+            pixels[at + 1] = green
+            pixels[at + 2] = blue
+            pixels[at + 3] = indices[index]
+        }
+
+        return pixels
+    }
+
     private fun fillCutOut(pixels: ByteArray) {
         if (width <= 0 || height <= 0 || width.toLong() * height.toLong() * 4L > pixels.size) return
 

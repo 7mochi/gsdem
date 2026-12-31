@@ -11,6 +11,7 @@ import io.github.nanamochi.gsdem.dem.message.LegacySvcSpawnBaseline
 import io.github.nanamochi.gsdem.dem.message.LegacySvcUpdateFrags
 import io.github.nanamochi.gsdem.dem.message.LegacySvcUpdateName
 import io.github.nanamochi.gsdem.dem.message.SvcClientData
+import io.github.nanamochi.gsdem.dem.message.SvcDecalName
 import io.github.nanamochi.gsdem.dem.message.SvcDeltaDescription
 import io.github.nanamochi.gsdem.dem.message.SvcDeltaPacketEntities
 import io.github.nanamochi.gsdem.dem.message.SvcEvent
@@ -69,6 +70,7 @@ class NetworkDecoder(private val protocol: Protocol) {
     private val playerMap = TreeMap<Int, PlayerInfo>()
     private val eventNames = HashMap<Int, String>()
     private val modelPaths = HashMap<Int, String>()
+    private val decalPaths = HashMap<Int, String>()
     private val chatLines = ArrayList<ChatMessage>()
     private val kills = ArrayList<KillNotice>()
     private val events = ArrayList<GameEvent>()
@@ -115,6 +117,8 @@ class NetworkDecoder(private val protocol: Protocol) {
     internal fun snapshots(): List<Snapshot> = history
 
     internal fun modelNames(): Map<Int, String> = modelPaths
+
+    internal fun decalNames(): Map<Int, String> = decalPaths
 
     internal fun eventName(index: Int): String? = eventNames[index]
 
@@ -168,6 +172,8 @@ class NetworkDecoder(private val protocol: Protocol) {
         copy.eventNames.putAll(eventNames)
         copy.modelPaths.clear()
         copy.modelPaths.putAll(modelPaths)
+        copy.decalPaths.clear()
+        copy.decalPaths.putAll(decalPaths)
         copy.chatLines.clear()
         copy.chatLines.addAll(chatLines)
         copy.kills.clear()
@@ -261,6 +267,7 @@ class NetworkDecoder(private val protocol: Protocol) {
             }
             is SvcResourceList -> updateResourceList(message.resources)
             is LegacySvcResourceList -> updateResourceList(message.resources)
+            is SvcDecalName -> decalPaths[message.index] = message.name.decodeToString()
             is SvcEvent ->
                 for (entry in message.entries) {
                     applyEvent(entry, ordinal, messageOrdinal, EventSource.Svc)
@@ -297,6 +304,7 @@ class NetworkDecoder(private val protocol: Protocol) {
         playerMap.clear()
         eventNames.clear()
         modelPaths.clear()
+        decalPaths.clear()
         chatLines.clear()
         kills.clear()
         events.clear()
@@ -521,6 +529,7 @@ class NetworkDecoder(private val protocol: Protocol) {
             when (type) {
                 ResourceType.EventScript -> eventNames[index] = name.decodeToString()
                 ResourceType.Model -> modelPaths[index] = name.decodeToString()
+                ResourceType.Decal -> decalPaths[index] = name.decodeToString()
                 else -> Unit
             }
         }

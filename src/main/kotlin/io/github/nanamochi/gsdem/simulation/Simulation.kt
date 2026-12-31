@@ -209,6 +209,8 @@ class Simulation(bytes: ByteArray) {
             trails = effects.trails,
             streaks = effects.streaks,
             shells = effects.shells,
+            decals = effects.decals,
+            decalRevision = effects.decalRevision,
         )
     }
 
@@ -738,6 +740,7 @@ class Simulation(bytes: ByteArray) {
                     messageTime,
                     networkDecoder.modelNames(),
                     networkDecoder.latestSnapshot()?.entities ?: clientState.entities,
+                    networkDecoder.decalNames(),
                 )
             is SvcWeaponAnim ->
                 clientState =

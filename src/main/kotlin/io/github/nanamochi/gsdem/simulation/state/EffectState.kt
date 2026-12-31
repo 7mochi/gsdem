@@ -9,8 +9,11 @@ internal class EffectState {
     val trails = ArrayList<TrailEffect>()
     val streaks = ArrayList<StreakEffect>()
     val shells = ArrayList<ShellEffect>()
+    val decals = ArrayList<DecalEffect>()
     val tracerCounts = HashMap<Int, Int>()
     var nextId: Long = 0L
+    var nextDecalId: Long = 0L
+    var decalRevision: Long = 0L
     var beamMade: Long = 0L
 
     fun copy(): EffectState =
@@ -46,13 +49,18 @@ internal class EffectState {
                 )
             }
             copy.tracerCounts.putAll(tracerCounts)
+            decals.mapTo(copy.decals) { it.copy(origin = it.origin.cpy()) }
             copy.nextId = nextId
+            copy.nextDecalId = nextDecalId
+            copy.decalRevision = decalRevision
             copy.beamMade = beamMade
         }
 
     fun clear() {
         clearMap()
         tracerCounts.clear()
+        nextDecalId = 0L
+        decalRevision = 0L
     }
 
     fun clearMap() {
@@ -61,6 +69,8 @@ internal class EffectState {
         trails.clear()
         streaks.clear()
         shells.clear()
+        decals.clear()
+        decalRevision++
         nextId = 0L
         beamMade = 0L
     }
@@ -163,3 +173,14 @@ data class ShellEffect(
 ) {
     fun expired(time: Double): Boolean = born + life < time
 }
+
+/** A decal on a map face or brush model. */
+data class DecalEffect(
+    val id: Long,
+    val number: Int,
+    val name: String?,
+    val model: Int?,
+    val entity: Int,
+    val origin: Vector3,
+    val map: Boolean,
+)

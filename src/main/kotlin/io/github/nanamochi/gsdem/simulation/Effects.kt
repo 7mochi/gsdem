@@ -3,6 +3,7 @@ package io.github.nanamochi.gsdem.simulation
 import com.badlogic.gdx.math.Vector3
 import io.github.nanamochi.gsdem.simulation.state.BeamEffect
 import io.github.nanamochi.gsdem.simulation.state.Camera
+import io.github.nanamochi.gsdem.simulation.state.DecalEffect
 import io.github.nanamochi.gsdem.simulation.state.EffectState
 import io.github.nanamochi.gsdem.simulation.state.EntityState
 import io.github.nanamochi.gsdem.simulation.state.ShellEffect
@@ -17,11 +18,18 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
+private const val MAX_DECALS = 4096
 private const val TE_BEAM_POINTS = 0
 private const val TE_TRACER = 6
+private const val TE_BSP_DECAL = 13
 private const val TE_BEAM_FOLLOW = 22
 private const val TE_KILL_BEAM = 99
+private const val TE_DECAL = 104
+private const val TE_GUNSHOT_DECAL = 109
 private const val TE_BLOOD_SPRITE = 115
+private const val TE_WORLD_DECAL = 116
+private const val TE_WORLD_DECAL_HIGH = 117
+private const val TE_DECAL_HIGH = 118
 private const val BEAM_SPRITE = "sprites/smoke.spr"
 private const val GLOW_SPRITE = "sprites/hotglow.spr"
 private const val EGON_SPRITE = "sprites/xbeam1.spr"
@@ -33,6 +41,7 @@ private const val MAX_TRAIL_POINTS = 512
 private const val TRACER_SPEED = 6000f
 private const val TRACER_LENGTH = 0.8f
 private const val GRAVITY = 800f
+private val SHOT_DECALS = listOf("{shot1", "{shot2", "{shot3", "{shot4", "{shot5")
 
 /** Temporary effects built from server messages and client events. */
 internal class Effects(private val state: EffectState = EffectState()) {
@@ -59,6 +68,12 @@ internal class Effects(private val state: EffectState = EffectState()) {
     val shells: List<ShellEffect>
         get() = state.shells
 
+    val decals: List<DecalEffect>
+        get() = state.decals
+
+    val decalRevision: Long
+        get() = state.decalRevision
+
     fun clear() {
         state.clear()
         resetRuntime()
@@ -75,10 +90,19 @@ internal class Effects(private val state: EffectState = EffectState()) {
         time: Double,
         models: Map<Int, String>,
         entities: List<EntityState>,
+        decalNames: Map<Int, String> = emptyMap(),
     ) {
+        activeModels = models
+        activeEntities = entities
         when (kind) {
             TE_BEAM_POINTS -> beamPoints(body, time, models)
             TE_TRACER -> tempTracer(body, time)
+            TE_BSP_DECAL,
+            TE_DECAL,
+            TE_GUNSHOT_DECAL,
+            TE_WORLD_DECAL,
+            TE_WORLD_DECAL_HIGH,
+            TE_DECAL_HIGH -> tempDecal(kind, body, decalNames)
             TE_BLOOD_SPRITE -> blood(body, time, models)
             TE_BEAM_FOLLOW -> follow(body, models, entities)
             TE_KILL_BEAM -> {
@@ -352,7 +376,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     )
                     first = false
                     if (hit == null) break
-                    val [_, point, hitNormal, _, player, _, renderMode] = hit
+                    val [_, point, hitNormal, _, player, _, renderMode, hitEntity] = hit
                     if (player != null) {
                         sourcePos = Vector3(point).add(Vector3(direction).scl(1f))
                         passed = player
@@ -379,7 +403,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                         damage *= 1f - loss
                         continue
                     }
-                    gunshotDecal(point, born, gaussRandom, renderMode)
+                    gunshotDecal(point, born, gaussRandom, renderMode, hitEntity)
                     addGlow(point, 1f, damage / 255f, 6f, born)
                     if (punched) break
                     punched = true
@@ -416,7 +440,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                             100f,
                             born,
                         )
-                        gunshotDecal(exit, born, gaussRandom, 0)
+                        gunshotDecal(exit, born, gaussRandom, 0, 0)
                         addGlow(exit, 0.1f, damage / 255f, 6f, born)
                         val count = (damage * 0.3f).toInt()
                         addBalls(
@@ -625,6 +649,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     player = null,
                     material = world.material(0, start, end),
                     renderMode = 0,
+                    entity = 0,
                 )
             )
         }
@@ -669,6 +694,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                             player = number,
                             material = 'F'.code,
                             renderMode = 0,
+                            entity = 0,
                         )
                     )
                 }
@@ -691,6 +717,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                             player = null,
                             material = null,
                             renderMode = entity.intField("rendermode"),
+                            entity = number,
                         )
                     )
                 }
@@ -782,7 +809,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
             }
 
             if (hitShot != null) {
-                val [_, point, _, brush, _, material, renderMode] = hitShot
+                val [_, point, _, brush, _, material, renderMode, hitEntity] = hitShot
                 val materialCode =
                     if (buckshot || (mp5 && tracer)) {
                         null
@@ -791,10 +818,93 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     }
                 if (materialCode != null) random.skip(2)
                 if (brush && !(mp5 && tracer)) {
-                    gunshotDecal(point, born, random, renderMode)
+                    gunshotDecal(point, born, random, renderMode, hitEntity)
                 }
             }
         }
+    }
+
+    private fun shootDecal(
+        number: Int,
+        decalName: String?,
+        entity: Int,
+        origin: Vector3,
+        modelName: String?,
+        map: Boolean,
+    ) {
+        var model: Int? = null
+        var localOrigin = Vector3(origin)
+        if (entity != 0) {
+            val target =
+                activeEntities.firstOrNull { [entityNumber] -> entityNumber == entity } ?: return
+
+            val modelPath =
+                (modelName ?: activeModels[target.intField("modelindex")]?.replace('\\', '/'))
+                    ?.takeIf { it.startsWith("*") } ?: return
+            val modelIndex = modelPath.substring(1).toIntOrNull() ?: return
+
+            model = modelIndex
+            localOrigin = Vector3(origin).sub(target.origin())
+        }
+
+        if (state.decals.size >= MAX_DECALS) state.decals.removeAt(0)
+        state.decals.add(
+            DecalEffect(
+                id = state.nextDecalId++,
+                number = number,
+                name = decalName,
+                model = model,
+                entity = entity,
+                origin = localOrigin,
+                map = map,
+            )
+        )
+        state.decalRevision++
+    }
+
+    private fun tempDecal(
+        kind: Int,
+        body: ByteArray,
+        decalNames: Map<Int, String>,
+    ) {
+        val origin = body.vectorAt(0)
+        var number = 0
+        var entity = 0
+        var modelName: String? = null
+        when (kind) {
+            TE_WORLD_DECAL -> number = body.byteAt(6)
+            TE_WORLD_DECAL_HIGH -> number = body.byteAt(6) + 256
+            TE_DECAL -> {
+                number = body.byteAt(6)
+                entity = body.shortAt(7)
+            }
+            TE_DECAL_HIGH -> {
+                number = body.byteAt(6) + 256
+                entity = body.shortAt(7)
+            }
+            TE_GUNSHOT_DECAL -> {
+                number = body.byteAt(8)
+                entity = body.shortAt(6)
+            }
+            TE_BSP_DECAL -> {
+                val rawEntity = body.shortAt(8)
+                if (rawEntity != 0) {
+                    modelName = activeModels[body.shortAt(10)]?.replace('\\', '/')
+                }
+                number = body.shortAt(6) and 0xFFFF
+                entity = rawEntity
+            }
+        }
+
+        val targetEntity = if (entity < 0) 0 else entity
+        shootDecal(
+            number,
+            decalNames[number],
+            targetEntity,
+            origin,
+            modelName,
+            kind == TE_BSP_DECAL,
+        )
     }
 
     private fun addTracer(
@@ -828,10 +938,14 @@ internal class Effects(private val state: EffectState = EffectState()) {
         born: Double,
         random: Random,
         renderMode: Int,
+        entity: Int,
     ) {
         val seed = mix(random.state, 0xd5)
-        random.skip(if (renderMode != 0) 1 else 2)
+        val decalName = if (renderMode != 0) "{bproof1" else SHOT_DECALS[random.long(0, 4)]
+
+        random.skip()
         bulletImpact(hit, born, seed)
+        shootDecal(0, decalName, entity, hit, null, false)
     }
 
     private fun bulletImpact(
@@ -1224,4 +1338,5 @@ private data class ShotHit(
     val player: Int?,
     val material: Int?,
     val renderMode: Int,
+    val entity: Int,
 )
