@@ -374,7 +374,7 @@ internal class ViewerScreen(
             height = height,
             scene = presented,
             styles = state.lightStyles,
-            time = simulation.serverTime,
+            time = presented.clientTime,
         )
         hud.render(delta, state.copy(camera = camera), simulation.serverTime)
     }

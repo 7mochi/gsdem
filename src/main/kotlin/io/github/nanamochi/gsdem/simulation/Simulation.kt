@@ -248,10 +248,10 @@ class Simulation(bytes: ByteArray) {
             if (number == 0) continue
             val flags = entity.intField("effects")
             if (flags == 0) continue
-            val origin = if (number == local) playerOrigin.cpy() else entity.origin()
+            val origin = if (number == local) playerOrigin.cpy() else presented.origin.cpy()
             val raised = Vector3(origin.x, origin.y, origin.z + LIGHT_RAISE)
             if ((flags and EF_MUZZLEFLASH) != 0 && since < MUZZLE_LIGHT) {
-                val yaw = Math.toRadians(entity.angles().y.toDouble())
+                val yaw = Math.toRadians(presented.angles.y.toDouble())
                 lights.add(
                     DynamicLight(
                         origin =
@@ -279,7 +279,7 @@ class Simulation(bytes: ByteArray) {
             if ((flags and EF_DIMLIGHT) != 0) {
                 lights.add(
                     DynamicLight(
-                        origin,
+                        origin.cpy(),
                         DIMLIGHT_RADIUS,
                         Vector3(DIMLIGHT_COLOR, DIMLIGHT_COLOR, DIMLIGHT_COLOR),
                         modelsOnly = false,
