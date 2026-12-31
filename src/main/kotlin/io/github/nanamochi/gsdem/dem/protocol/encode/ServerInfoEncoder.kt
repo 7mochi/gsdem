@@ -44,7 +44,7 @@ fun BinaryWriter.writeServerInfoV38(m: LegacySvcServerInfo) {
 fun BinaryWriter.writeServerInfoV41(info: SvcServerInfo) {
     if (info.clientDllMd5.size != 4) {
         throw MalformedMessageException(
-            "protocol 41 serverinfo needs 4-byte client DLL CRC, has ${info.clientDllMd5.size}"
+            "protocol 41 serverinfo needs 4-byte client DLL CRC, has ${info.clientDllMd5.size}",
         )
     }
     writeUInt(info.protocol.toLong() and 0xFFFF_FFFFL)

@@ -112,7 +112,7 @@ internal class Scores {
         val rows = ArrayList<Pair<String, PlayerScore>>()
         if (teamPlay) {
             val teams = ArrayList<Pair<String, PlayerScore>>()
-            for ([_, player, score] in present) {
+            for ((val player = second, val score = third) in present) {
                 val team = player.team?.takeIf { it.isNotEmpty() } ?: continue
                 val at = teams.indexOfFirst { it.first.equals(team, ignoreCase = true) }
                 if (at >= 0) {
@@ -156,7 +156,7 @@ internal class Scores {
         val spectatorRows = ArrayList<ScoreboardPlayer>()
 
         for ([entity, score] in players) {
-            val [_, _, name, bot, _, _, team, _, _, _, _, steamId, hltv] =
+            (val name, val bot, val team, val steamId, val hltv) =
                 playerForEntity(entity) ?: continue
             if (name.isEmpty()) continue
 
@@ -193,7 +193,7 @@ internal class Scores {
                         frags = row.frags,
                         deaths = row.deaths,
                         players = mutableListOf(row),
-                    )
+                    ),
                 )
             }
         }
@@ -208,13 +208,13 @@ internal class Scores {
                 }
             }
             team.players.sortWith(
-                compareByDescending<ScoreboardPlayer> { it.frags }.thenBy { it.deaths }
+                compareByDescending<ScoreboardPlayer> { it.frags }.thenBy { it.deaths },
             )
         }
         teams.sortWith(
             compareBy<MutableTeam> { it.name == null }
                 .thenByDescending { it.frags }
-                .thenBy { it.deaths }
+                .thenBy { it.deaths },
         )
 
         return ScoreboardState(
@@ -259,7 +259,7 @@ internal class Scores {
         rows
             .sortedWith(
                 compareByDescending<Pair<String, PlayerScore>> { it.second.frags }
-                    .thenBy { it.second.deaths }
+                    .thenBy { it.second.deaths },
             )
             .map { [name, score] -> ScoreRow(name, score.frags, score.teamNumber) }
 

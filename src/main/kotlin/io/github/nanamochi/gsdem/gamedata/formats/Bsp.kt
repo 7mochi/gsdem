@@ -55,7 +55,7 @@ class Bsp(bytes: ByteArray) {
                 val end = offset.toLong() + length.toLong()
                 if (offset < 0 || length < 0 || end > bytes.size) {
                     throw AssetException(
-                        "invalid BSP30: ${BspLump.entries[index].label} lump $offset..$end is outside the file"
+                        "invalid BSP30: ${BspLump.entries[index].label} lump $offset..$end is outside the file",
                     )
                 }
                 LumpRange(offset, length)
@@ -368,7 +368,7 @@ private fun <T> ByteArray.readRecords(
 ): List<T> {
     if (range.length % stride != 0) {
         throw AssetException(
-            "invalid BSP30: $label lump length ${range.length} is not a multiple of $stride"
+            "invalid BSP30: $label lump length ${range.length} is not a multiple of $stride",
         )
     }
     val count = range.length / stride
@@ -415,7 +415,7 @@ private fun ByteArray.readTextures(range: LumpRange): List<Bsp.Texture> {
             textures.add(Bsp.Texture.External(name, width, height))
         } else {
             textures.add(
-                Bsp.Texture.Embedded(readMipTexture(textureStart.toInt(), textureEnd.toInt()))
+                Bsp.Texture.Embedded(readMipTexture(textureStart.toInt(), textureEnd.toInt())),
             )
         }
     }

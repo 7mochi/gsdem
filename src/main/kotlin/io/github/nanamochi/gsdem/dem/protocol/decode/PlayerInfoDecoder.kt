@@ -32,7 +32,7 @@ private fun BinaryReader.readPlayerStateFields() {
 }
 
 private fun BinaryReader.readPlayerInfoV27Fields(
-    extra: Boolean
+    extra: Boolean,
 ): Pair<LegacyPlayerState, ByteArray> {
     var state: LegacyPlayerState? = null
     val raw = captureBytes {

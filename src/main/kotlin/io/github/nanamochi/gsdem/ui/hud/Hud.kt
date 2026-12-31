@@ -61,21 +61,15 @@ internal class Hud(
     }
 
     fun render(delta: Float, state: ClientState, serverTime: Float) {
-        val [
-            _,
-            camera,
-            _,
-            _,
-            _,
-            _,
-            statusState,
-            chatMessages,
-            kills,
-            _,
-            scoreRows,
-            scoreboardState] =
+        (
+            val camera,
+            val statusState = status,
+            val chatMessages = chat,
+            val kills,
+            val scoreRows,
+            val scoreboardState = scoreboard) =
             state
-        val [_, _, _, fov] = camera
+        (val fov) = camera
 
         if (!resized) resize(Gdx.graphics.width, Gdx.graphics.height)
 

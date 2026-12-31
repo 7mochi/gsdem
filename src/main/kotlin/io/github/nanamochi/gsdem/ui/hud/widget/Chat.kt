@@ -68,10 +68,10 @@ internal class Chat(
         padLeft(CHAT_LEFT * hudScale)
         padTop(
             stage.viewport.worldHeight -
-                (CHAT_BOTTOM_ROOM + CHAT_LINE_HEIGHT * CHAT_ROOM_LINES) * hudScale
+                (CHAT_BOTTOM_ROOM + CHAT_LINE_HEIGHT * CHAT_ROOM_LINES) * hudScale,
         )
 
-        for ([_, sender, text] in shown) {
+        for ((val sender, val text) in shown) {
             val [senderName, senderTeam] = sender.nameAndTeam()
             val parts =
                 text.colorizeWithName(

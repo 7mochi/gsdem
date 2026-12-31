@@ -363,7 +363,7 @@ class NetworkDecoder(private val protocol: Protocol) {
 
     private fun applyBaseline(message: SvcSpawnBaseline) {
         val map = HashMap<Int, Delta>()
-        for ([number, _, schema, delta] in message.entities) {
+        for ((val number, val schema, val delta) in message.entities) {
             map[number] = Delta().applyUpdate(schema, delta)
         }
         baselines = map
@@ -481,7 +481,7 @@ class NetworkDecoder(private val protocol: Protocol) {
     }
 
     private fun applyLegacyClientData(message: LegacySvcClientData) {
-        val [_, _, _, _, weapons, viewmodel, health] = message.state ?: return
+        (val weapons, val viewmodel, val health) = message.state ?: return
         status =
             status.copy(
                 health = health,
@@ -574,7 +574,7 @@ class NetworkDecoder(private val protocol: Protocol) {
     }
 
     private fun updateResourceList(resources: List<Resource>) {
-        for ([type, name, index, _, _, _, _] in resources) {
+        for ((val type, val name, val index) in resources) {
             when (type) {
                 ResourceType.EventScript -> eventNames[index] = name.decodeToString()
                 ResourceType.Model -> modelPaths[index] = name.decodeToString()
@@ -629,7 +629,7 @@ class NetworkDecoder(private val protocol: Protocol) {
                 ordinal = ordinal,
                 source = source,
                 messageOrdinal = messageOrdinal,
-            )
+            ),
         )
     }
 
@@ -700,7 +700,7 @@ class NetworkDecoder(private val protocol: Protocol) {
                 weapon = weapon,
                 teamKill = weapon == "teammate",
                 suicide = suicide,
-            )
+            ),
         )
     }
 
@@ -746,7 +746,7 @@ class NetworkDecoder(private val protocol: Protocol) {
                     update.offset > 0 -> {
                         if (update.offset > out.size) {
                             throw IllegalArgumentException(
-                                "entity offset ${update.offset} past ${out.size} entities"
+                                "entity offset ${update.offset} past ${out.size} entities",
                             )
                         }
                         out[out.size - update.offset].fields
@@ -759,7 +759,7 @@ class NetworkDecoder(private val protocol: Protocol) {
 
         if (packet.declaredCount != out.size) {
             throw IllegalArgumentException(
-                "entity packet declares ${packet.declaredCount} entities, got ${out.size}"
+                "entity packet declares ${packet.declaredCount} entities, got ${out.size}",
             )
         }
 
@@ -836,7 +836,7 @@ class NetworkDecoder(private val protocol: Protocol) {
 
         if (packet.declaredCount != out.size) {
             throw IllegalArgumentException(
-                "entity packet declares ${packet.declaredCount} entities, got ${out.size}"
+                "entity packet declares ${packet.declaredCount} entities, got ${out.size}",
             )
         }
 
@@ -860,7 +860,7 @@ class NetworkDecoder(private val protocol: Protocol) {
         val previous = out.lastOrNull()
         if (previous != null && previous.number >= state.number) {
             throw IllegalArgumentException(
-                "entities out of order: ${previous.number} then ${state.number}"
+                "entities out of order: ${previous.number} then ${state.number}",
             )
         }
 

@@ -99,8 +99,8 @@ spotless {
 
     kotlin {
         target("**/*.kt")
-        targetExclude("build/**", ".gradle/**", ".idea/**")
-        ktfmt("0.64").kotlinlangStyle().configure {
+        targetExclude("build/**", ".gradle/**", ".direnv/**", ".idea/**")
+        ktfmt("0.65.1").kotlinlangStyle().configure {
             it.setMaxWidth(100)
             it.setRemoveUnusedImports(true)
             it.setTrailingCommaManagementStrategy(

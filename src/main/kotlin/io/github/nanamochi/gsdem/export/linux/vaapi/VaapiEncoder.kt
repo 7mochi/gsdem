@@ -107,7 +107,7 @@ internal class VaapiEncoder(
         val error = GL11.glGetError()
         if (error != GL11.GL_NO_ERROR) {
             throw IllegalStateException(
-                "glEGLImageTargetTexture2DOES failed: 0x${Integer.toHexString(error)}"
+                "glEGLImageTargetTexture2DOES failed: 0x${Integer.toHexString(error)}",
             )
         }
     }
@@ -285,11 +285,11 @@ internal class VaapiEncoder(
         attributes.put(EXTImageDMABufImport.EGL_DMA_BUF_PLANE0_PITCH_EXT.toLong()).put(pitch)
         if (modifier != 0x00ffffffffffffffL) {
             attributes.put(
-                EXTImageDMABufImportModifiers.EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT.toLong()
+                EXTImageDMABufImportModifiers.EGL_DMA_BUF_PLANE0_MODIFIER_LO_EXT.toLong(),
             )
             attributes.put(modifier and 0xFFFFFFFFL)
             attributes.put(
-                EXTImageDMABufImportModifiers.EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT.toLong()
+                EXTImageDMABufImportModifiers.EGL_DMA_BUF_PLANE0_MODIFIER_HI_EXT.toLong(),
             )
             attributes.put(modifier ushr 32)
         }
@@ -310,7 +310,7 @@ internal class VaapiEncoder(
             )
         if (image == 0L) {
             throw IllegalStateException(
-                "eglCreateImage failed: 0x${Integer.toHexString(EGL10.eglGetError())}"
+                "eglCreateImage failed: 0x${Integer.toHexString(EGL10.eglGetError())}",
             )
         }
 

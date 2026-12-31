@@ -47,7 +47,7 @@ internal class LightTree(bsp: Bsp) {
     ): Vector3? {
         if (nodeIndex < 0) return null
         val [planeIndex, children, firstFace, faceCount] = nodes.getOrNull(nodeIndex) ?: return null
-        val [normal, distance, _] = planes.getOrNull(planeIndex) ?: return null
+        (val normal, val distance) = planes.getOrNull(planeIndex) ?: return null
 
         val front = start.x * normal.x + start.y * normal.y + start.z * normal.z - distance
         val back = end.x * normal.x + end.y * normal.y + end.z * normal.z - distance

@@ -45,7 +45,7 @@ internal class FfmpegPipeEncoder(
                     "bt709",
                     "-i",
                     "-",
-                )
+                ),
             )
             addAll(videoEncoder.videoArgs)
             addAll(preset.containerArgs)

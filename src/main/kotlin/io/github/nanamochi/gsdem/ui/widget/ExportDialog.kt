@@ -126,7 +126,7 @@ private constructor(
             .add(
                 skin.textButton(localization["common.browse"], small = true).apply {
                     onClick { browseOutput() }
-                }
+                },
             )
             .right()
         inner.add(outputRow).growX().fillX().row()
@@ -169,7 +169,7 @@ private constructor(
                     fromLabel,
                 ) {
                     applyRange(currentTime(), toSlider.value.toDouble(), true)
-                }
+                },
             )
             .colspan(2)
             .growX()
@@ -183,7 +183,7 @@ private constructor(
                     toLabel,
                 ) {
                     applyRange(fromSlider.value.toDouble(), currentTime(), false)
-                }
+                },
             )
             .colspan(2)
             .growX()
@@ -246,7 +246,7 @@ private constructor(
             .add(
                 skin.textButton(localization["export.start"]).apply {
                     onClick { submit() }
-                }
+                },
             )
             .growX()
             .fillX()
@@ -255,7 +255,7 @@ private constructor(
             .add(
                 skin.textButton(localization["export.cancel"]).apply {
                     onClick { dismiss() }
-                }
+                },
             )
             .growX()
             .fillX()
@@ -310,7 +310,7 @@ private constructor(
         row.add(
                 skin.textButton(localization["export.useCurrent"], small = true).apply {
                     onClick { useCurrent() }
-                }
+                },
             )
             .right()
 
@@ -363,7 +363,7 @@ private constructor(
                     decimals = 1,
                     padMinutes = false,
                 ),
-            )
+            ),
         )
     }
 

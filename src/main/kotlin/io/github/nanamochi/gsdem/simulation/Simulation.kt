@@ -271,7 +271,7 @@ private constructor(
                         radius = MUZZLE_RADIUS,
                         color = Vector3(MUZZLE_COLOR, MUZZLE_COLOR, MUZZLE_COLOR),
                         modelsOnly = false,
-                    )
+                    ),
                 )
             }
             if ((flags and EF_BRIGHTLIGHT) != 0) {
@@ -281,7 +281,7 @@ private constructor(
                         BRIGHTLIGHT_RADIUS,
                         Vector3(BRIGHTLIGHT_COLOR, BRIGHTLIGHT_COLOR, BRIGHTLIGHT_COLOR),
                         modelsOnly = false,
-                    )
+                    ),
                 )
             }
             if ((flags and EF_DIMLIGHT) != 0) {
@@ -291,7 +291,7 @@ private constructor(
                         DIMLIGHT_RADIUS,
                         Vector3(DIMLIGHT_COLOR, DIMLIGHT_COLOR, DIMLIGHT_COLOR),
                         modelsOnly = false,
-                    )
+                    ),
                 )
             }
             if ((flags and EF_LIGHT) != 0) {
@@ -301,7 +301,7 @@ private constructor(
                         ENTITY_LIGHT_RADIUS,
                         Vector3(ENTITY_LIGHT_COLOR, ENTITY_LIGHT_COLOR, ENTITY_LIGHT_COLOR),
                         modelsOnly = false,
-                    )
+                    ),
                 )
             }
         }
@@ -320,14 +320,14 @@ private constructor(
         }
         if (later < 0) return null
 
-        val [_, afterTimeBits, afterEntities, _] = history[later]
+        (val afterTimeBits = serverTimeBits, val afterEntities = entities) = history[later]
         val after = matchingEntity(afterEntities, entity) ?: return null
 
         val afterOrigin = after.origin()
         val afterAngles = after.angles()
         if (later == 0) return afterOrigin to afterAngles
 
-        val [_, beforeTimeBits, beforeEntities, _] = history[later - 1]
+        (val beforeTimeBits = serverTimeBits, val beforeEntities = entities) = history[later - 1]
         val before = matchingEntity(beforeEntities, entity) ?: return afterOrigin to afterAngles
         val beforeOrigin = before.origin()
         val beforeAngles = before.angles()
@@ -596,7 +596,7 @@ private constructor(
             is WeaponAnimation ->
                 clientState =
                     clientState.copy(
-                        viewModelAnimation = ViewModelAnimation(body.sequence, body.body, time)
+                        viewModelAnimation = ViewModelAnimation(body.sequence, body.body, time),
                     )
             is LegacyNetwork -> {
                 val previousEvents = clientState.events
@@ -620,7 +620,7 @@ private constructor(
                         origin = origin,
                         angles = angles,
                         aim = body.viewAngles.cpy(),
-                    )
+                    ),
                 )
                 recordCamera(time)
                 processNewEvents(previousEvents, networkDecoder.gameEvents)
@@ -650,7 +650,7 @@ private constructor(
                         angles = angles,
                         aim = viewAngles,
                         fov = fov,
-                    )
+                    ),
                 )
                 recordCamera(time)
             }
@@ -831,7 +831,8 @@ private constructor(
         if (animation != null) {
             clientState =
                 clientState.copy(
-                    viewModelAnimation = ViewModelAnimation(animation.first, animation.second, time)
+                    viewModelAnimation =
+                        ViewModelAnimation(animation.first, animation.second, time),
                 )
         }
     }
@@ -859,7 +860,7 @@ private constructor(
                 clientState =
                     clientState.copy(
                         viewModelAnimation =
-                            ViewModelAnimation(message.sequence, message.body, messageTime)
+                            ViewModelAnimation(message.sequence, message.body, messageTime),
                     )
             else -> Unit
         }
@@ -913,14 +914,14 @@ private constructor(
                         aim = camera.aim.cpy(),
                     ),
                 viewEntity = clientState.viewEntity,
-            )
+            ),
         )
 
         while (recentCameras.size > CAMERA_RECENT) recentCameras.removeFirst()
     }
 
     private fun recordSnapshot(time: Double) {
-        val [sequence, serverTimeBits, _, _] = networkDecoder.latestSnapshot() ?: return
+        (val sequence, val serverTimeBits) = networkDecoder.latestSnapshot() ?: return
         if (sequence != snapshotSequence || serverTimeBits != snapshotServerTime) {
             snapshotSequence = sequence
             snapshotServerTime = serverTimeBits

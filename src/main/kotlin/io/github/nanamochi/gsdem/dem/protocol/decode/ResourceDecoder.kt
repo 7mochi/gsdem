@@ -22,7 +22,7 @@ fun readResources(reader: BinaryReader): NetMessage {
         val reserved = if (reader.readBit()) reader.readBitBytes(32) else null
 
         resources.add(
-            Resource(ResourceType.from(kind), name, index, downloadSize, flags, md5, reserved)
+            Resource(ResourceType.from(kind), name, index, downloadSize, flags, md5, reserved),
         )
     }
 
@@ -34,7 +34,7 @@ fun readResources(reader: BinaryReader): NetMessage {
                 entries.add(short to reader.readBits(if (short) 5 else 10).toInt())
                 if (entries.size > 4096) {
                     throw MalformedMessageException(
-                        "consistency entry count ${entries.size} exceeds limit 4096"
+                        "consistency entry count ${entries.size} exceeds limit 4096",
                     )
                 }
             }
@@ -75,7 +75,7 @@ fun readResourceListV27(reader: BinaryReader): LegacySvcResourceList {
                     flags,
                     md5,
                     extraInfo = null,
-                )
+                ),
             )
         }
     }

@@ -44,7 +44,7 @@ object InstallDetection {
             os.isMac() -> {
                 home?.let {
                     directories.add(
-                        it.resolve("Library").resolve("Application Support").resolve("Steam")
+                        it.resolve("Library").resolve("Application Support").resolve("Steam"),
                     )
                 }
             }
@@ -60,7 +60,7 @@ object InstallDetection {
                             .resolve("com.valvesoftware.Steam")
                             .resolve(".local")
                             .resolve("share")
-                            .resolve("Steam")
+                            .resolve("Steam"),
                     )
                     directories.add(
                         it.resolve("snap")
@@ -68,7 +68,7 @@ object InstallDetection {
                             .resolve("common")
                             .resolve(".local")
                             .resolve("share")
-                            .resolve("Steam")
+                            .resolve("Steam"),
                     )
                 }
             }

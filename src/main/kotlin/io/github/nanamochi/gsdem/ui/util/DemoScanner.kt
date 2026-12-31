@@ -49,12 +49,12 @@ object DemoScanner {
                         }
                 }
             } catch (_: IOException) {} catch (_: UncheckedIOException) {} catch (
-                _: SecurityException) {}
+                _: SecurityException,) {}
         }
 
         return entries.sortedWith(
             compareBy<DemoFile, String>(String.CASE_INSENSITIVE_ORDER) { it.name }
-                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.path.toString() }
+                .thenBy(String.CASE_INSENSITIVE_ORDER) { it.path.toString() },
         )
     }
 

@@ -139,7 +139,7 @@ class GsdemGame(
                     scoreboardStyle = settings.scoreboardStyle,
                     fov = settings.fov,
                     onBack = ::showHome,
-                )
+                ),
             )
         } catch (cause: Exception) {
             Gdx.app.error("gsdem", "Cannot open demo $demo", cause)
@@ -158,8 +158,8 @@ class GsdemGame(
         if (install == null) {
             finishExport(
                 IllegalStateException(
-                    "video export needs a Half-Life installation (use --game or Settings)"
-                )
+                    "video export needs a Half-Life installation (use --game or Settings)",
+                ),
             )
             return
         }
@@ -178,7 +178,7 @@ class GsdemGame(
                     exportSize = exportSize,
                     onExportFinished = ::finishExport,
                     onBack = ::showHome,
-                )
+                ),
             )
         } catch (cause: Exception) {
             Gdx.app.error("gsdem", "Cannot open demo $target", cause)

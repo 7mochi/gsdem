@@ -41,7 +41,7 @@ data class Header(
                 demoProtocol == 4 && headerSize == HEADER_SIZE -> MAP_NAME_SIZE
                 else ->
                     throw DemoFormatException(
-                        "unsupported demo protocol $demoProtocol with $headerSize-byte header"
+                        "unsupported demo protocol $demoProtocol with $headerSize-byte header",
                     )
             }
         require(mapName.encodeToByteArray().size <= expected) {
@@ -60,7 +60,7 @@ fun parseDemoHeader(
 ): Header {
     if (fileLength < LEGACY_HEADER_SIZE) {
         throw DemoFormatException(
-            "file is $fileLength bytes, shorter than the $LEGACY_HEADER_SIZE-byte header"
+            "file is $fileLength bytes, shorter than the $LEGACY_HEADER_SIZE-byte header",
         )
     }
     if (bytes.size < MAGIC_SIZE || !bytes.copyOfRange(0, MAGIC_SIZE).contentEquals(DEMO_MAGIC)) {
@@ -81,7 +81,7 @@ fun parseDemoHeader(
         if (fileLength < length) {
             failure =
                 DemoFormatException(
-                    "file is $fileLength bytes, shorter than the $length-byte header"
+                    "file is $fileLength bytes, shorter than the $length-byte header",
                 )
             continue
         }

@@ -132,7 +132,7 @@ internal class Nv12Converter(
                     GL30.GL_COLOR_ATTACHMENT0,
                     GL30.GL_COLOR_ATTACHMENT1,
                     GL30.GL_COLOR_ATTACHMENT2,
-                )
+                ),
             )
             GL11.glViewport(0, 0, width, height)
             GL20.glUseProgram(convertProgram)
@@ -303,7 +303,7 @@ internal class Nv12Converter(
             GL20.glLinkProgram(program)
             if (GL20.glGetProgrami(program, GL20.GL_LINK_STATUS) == 0) {
                 throw IllegalStateException(
-                    "export shader link failed: ${GL20.glGetProgramInfoLog(program)}"
+                    "export shader link failed: ${GL20.glGetProgramInfoLog(program)}",
                 )
             }
         } finally {

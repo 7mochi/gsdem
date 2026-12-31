@@ -34,7 +34,7 @@ fun readCustomizationV27(reader: BinaryReader): SvcCustomization =
                 val flags = reader.readUByte()
                 if (flags and 4 != 0) reader.readBytes(16)
             }
-        }
+        },
     )
 
 fun readRestoreV27(reader: BinaryReader): LegacySvcRestore =
@@ -47,7 +47,7 @@ fun readDownloadV27(reader: BinaryReader): LegacySvcDownload =
             reader.readUShort()
             reader.readUInt()
             reader.readUByte()
-        }
+        },
     )
 
 fun readNextUploadV27(reader: BinaryReader): LegacySvcNextUpload =
@@ -70,7 +70,7 @@ fun readCustomizationV41(reader: BinaryReader): SvcCustomization =
             if (reader.readUByte() and 4 != 0) {
                 reader.readBytes(16)
             }
-        }
+        },
     )
 
 fun readLightStyle(reader: BinaryReader): SvcLightStyle {

@@ -39,7 +39,7 @@ class Tga(bytes: ByteArray) {
                 11 -> true to true
                 else ->
                     throw AssetException(
-                        "invalid TGA: image type $imageType is not truecolour or greyscale"
+                        "invalid TGA: image type $imageType is not truecolour or greyscale",
                     )
             }
         val pixel =

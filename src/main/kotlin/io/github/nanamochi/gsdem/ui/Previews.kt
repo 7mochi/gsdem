@@ -96,7 +96,7 @@ internal class Previews(
                 lights = presented.lights.toList(),
                 decals = presented.decals.toList(),
             )
-        val styles = playback.state.lightStyles.mapValues { (_, bytes) -> bytes.copyOf() }
+        val styles = playback.state.lightStyles.mapValues { it.value.copyOf() }
         return PreviewFrame(time, scene, styles)
     }
 }

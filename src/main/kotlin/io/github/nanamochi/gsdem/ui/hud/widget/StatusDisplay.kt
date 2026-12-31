@@ -73,7 +73,7 @@ internal class StatusDisplay(
     }
 
     private fun updateReadings(status: Status) {
-        val [health, armor, _, weaponId, _, _, weapon, clip, ammoByType, _] = status
+        (val health, val armor, val weaponId, val weapon, val clip, val ammoByType) = status
         if (health != lastHealth) {
             lastHealth = health
             healthChanged = hudTime
@@ -96,8 +96,9 @@ internal class StatusDisplay(
         status: Status,
         fov: Float,
     ) {
-        val [health, armor, weapons, _, _, _, weapon] = status
-        val [_, digitWidth, digitHeight] = sprites.icon(HUD_LIST, "number_0") ?: return
+        (val health, val armor, val weapons, val weapon) = status
+        (val digitWidth = width, val digitHeight = height) =
+            sprites.icon(HUD_LIST, "number_0") ?: return
 
         val row = hudHeight / hudScale - digitHeight - digitHeight / 2f
         val hasSuit = ((weapons ushr 31) and 1L) == 1L
@@ -121,7 +122,7 @@ internal class StatusDisplay(
         val color = if (health > 25) HUD_COLOR else HURT_COLOR
         val tint = color.scaled(brightness)
         val cross = sprites.icon(HUD_LIST, "cross") ?: return
-        val [_, crossWidth, _] = cross
+        (val crossWidth = width) = cross
         drawAdditive(batch, cross, crossWidth / 2f, row, tint)
 
         val start = crossWidth + digitWidth / 2f
@@ -145,7 +146,7 @@ internal class StatusDisplay(
         val empty = sprites.icon(HUD_LIST, "suit_empty") ?: return
         val full = sprites.icon(HUD_LIST, "suit_full") ?: return
 
-        val [_, emptyWidth, emptyHeight] = empty
+        (val emptyWidth = width, val emptyHeight = height) = empty
         val x = hudWidth * (1f / 5f)
         val y = row - emptyHeight / 6f
         val missing = max(100 - armor.coerceAtMost(100), 0) / 100f
@@ -162,7 +163,7 @@ internal class StatusDisplay(
         digitHeight: Int,
         row: Float,
     ) {
-        val [_, _, _, weaponId, _, _, weaponName, clip, ammoByType, weaponList] = status
+        (val weaponId, val weaponName = weapon, val clip, val ammoByType, val weaponList) = status
         val [entryName, ammoType, ammo2Type] = weaponList[weaponId] ?: return
 
         val weapon = weaponName ?: entryName
@@ -179,7 +180,7 @@ internal class StatusDisplay(
             var iconWidth = 0f
             var iconHeight = 0f
             if (icon != null) {
-                val [_, width, height] = icon
+                (val width, val height) = icon
                 iconWidth = width.toFloat()
                 iconHeight = height.toFloat()
             }
@@ -205,7 +206,7 @@ internal class StatusDisplay(
             var iconWidth = 0f
             var iconHeight = 0f
             if (icon != null) {
-                val [_, width, height] = icon
+                (val width, val height) = icon
                 iconWidth = width.toFloat()
                 iconHeight = height.toFloat()
             }

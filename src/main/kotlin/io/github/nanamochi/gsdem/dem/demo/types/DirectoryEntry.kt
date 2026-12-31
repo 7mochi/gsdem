@@ -29,7 +29,7 @@ data class DirectoryEntry(
     fun validateRegion(fileSize: Int, headerLength: Int = HEADER_SIZE) {
         if (frameOffset < headerLength) {
             throw DemoFormatException(
-                "directory entry frameOffset $frameOffset is inside the header"
+                "directory entry frameOffset $frameOffset is inside the header",
             )
         }
 
@@ -40,7 +40,7 @@ data class DirectoryEntry(
         val end = frameOffset.toLong() + fileLength.toLong()
         if (end > fileSize) {
             throw DemoFormatException(
-                "directory entry region $frameOffset..$end is outside $headerLength..$fileSize"
+                "directory entry region $frameOffset..$end is outside $headerLength..$fileSize",
             )
         }
     }

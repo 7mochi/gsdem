@@ -72,7 +72,7 @@ private constructor(
                     val selected = fileList.selected ?: return
                     changeDirectory(selected.path)
                 }
-            }
+            },
         )
 
         val cancelButton =

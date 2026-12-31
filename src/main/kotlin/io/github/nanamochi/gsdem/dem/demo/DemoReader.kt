@@ -66,13 +66,13 @@ class DemoReader(private val bytes: ByteArray) {
         val end = start + entry.fileLength
         if (cursor.entry != entryIndex) {
             throw DemoFormatException(
-                "cursor entry ${cursor.entry} does not match directory entry $entryIndex"
+                "cursor entry ${cursor.entry} does not match directory entry $entryIndex",
             )
         }
         if (cursor.position !in start..end) {
             throw DemoFormatException(
                 "cursor position ${cursor.position} is outside entry $entryIndex " +
-                    "region $start..$end"
+                    "region $start..$end",
             )
         }
         if (cursor.ordinal < 0 || cursor.terminalRecords < 0 || cursor.recordsAfterTerminal < 0) {
@@ -91,7 +91,7 @@ class DemoReader(private val bytes: ByteArray) {
             if (cursor.terminalRecords == 0L) {
                 throw DemoFormatException(
                     "entry ${cursor.entry}, frame ${cursor.ordinal} at byte $offset: " +
-                        "entry ended without a NextSection record"
+                        "entry ended without a NextSection record",
                 )
             }
             return null
@@ -156,13 +156,13 @@ class DemoReader(private val bytes: ByteArray) {
         if (offset == 0) {
             throw DemoFormatException(
                 "directory offset is zero: the recording is probably incomplete " +
-                    "(sequential recovery is not implemented)"
+                    "(sequential recovery is not implemented)",
             )
         }
 
         if (offset < headerLength || offset.toLong() + 4 > fileLength) {
             throw DemoFormatException(
-                "directory offset $offset is outside $headerLength..$fileLength"
+                "directory offset $offset is outside $headerLength..$fileLength",
             )
         }
 
@@ -177,7 +177,7 @@ class DemoReader(private val bytes: ByteArray) {
         val tableEnd = offset.toLong() + 4 + count.toLong() * DIRECTORY_ENTRY_SIZE
         if (tableEnd > fileLength) {
             throw DemoFormatException(
-                "directory table ends at $tableEnd, file is $fileLength bytes"
+                "directory table ends at $tableEnd, file is $fileLength bytes",
             )
         }
 
@@ -202,7 +202,7 @@ class DemoReader(private val bytes: ByteArray) {
                     frameCount,
                     entryOffset,
                     length,
-                )
+                ),
             )
         }
 
@@ -215,7 +215,7 @@ class DemoReader(private val bytes: ByteArray) {
         val frameNumber = reader.readInt()
         if (!Float.fromBits(timeBits).isFinite()) {
             throw DemoFormatException(
-                "non-finite frame time (bits ${timeBits.toUInt().toString(16)})"
+                "non-finite frame time (bits ${timeBits.toUInt().toString(16)})",
             )
         }
 

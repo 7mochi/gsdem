@@ -102,7 +102,7 @@ internal fun List<TextPart>.plain(): String = joinToString("") { it.text }
 internal fun PlayerInfo?.nameAndTeam(): Pair<String?, String?> {
     if (this == null) return null to null
 
-    val [_, _, name, _, _, _, team, _] = this
+    (val name, val team) = this
     return name to team
 }
 

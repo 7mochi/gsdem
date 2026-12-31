@@ -46,7 +46,7 @@ class GameContent private constructor(val sources: List<ContentSource>) {
         val path =
             find(name)
                 ?: throw AssetException(
-                    "${name.replace('\\', '/')} is in none of ${sources.joinToString { it.label }}"
+                    "${name.replace('\\', '/')} is in none of ${sources.joinToString { it.label }}",
                 )
 
         return read(path)
@@ -69,7 +69,7 @@ class GameContent private constructor(val sources: List<ContentSource>) {
             install.sourcesIn(game, options) { name ->
                 if (index == 0) name else install.resolve(name).toString()
             }
-        }
+        },
     )
 }
 
@@ -141,7 +141,7 @@ private fun Path.entryName(name: String): String? {
         1 -> matches[0]
         else ->
             throw AssetException(
-                "$name matches more than one entry ignoring case: " + matches.joinToString()
+                "$name matches more than one entry ignoring case: " + matches.joinToString(),
             )
     }
 }

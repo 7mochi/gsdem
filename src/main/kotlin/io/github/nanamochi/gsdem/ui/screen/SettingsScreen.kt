@@ -102,7 +102,7 @@ internal class SettingsScreen(game: GsdemGame) : BaseScreen(game) {
                         selected = style == game.settings.scoreboardStyle,
                     ) {
                         changeScoreboardStyle(style)
-                    }
+                    },
                 )
                 .growX()
                 .fillX()
@@ -118,7 +118,7 @@ internal class SettingsScreen(game: GsdemGame) : BaseScreen(game) {
                 .add(
                     button(theme.name, selected = theme == game.settings.theme) {
                         changeTheme(theme)
-                    }
+                    },
                 )
                 .growX()
                 .fillX()
@@ -134,7 +134,7 @@ internal class SettingsScreen(game: GsdemGame) : BaseScreen(game) {
                 .add(
                     button(language.nativeName, selected = language == game.settings.language) {
                         changeLanguage(language)
-                    }
+                    },
                 )
                 .growX()
                 .fillX()
@@ -175,7 +175,7 @@ internal class SettingsScreen(game: GsdemGame) : BaseScreen(game) {
             row.add(
                     button(localization["settings.folders.remove"], small = true) {
                         removeFolder(folder)
-                    }
+                    },
                 )
                 .right()
             folderRows.add(row).growX().row()

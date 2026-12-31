@@ -64,7 +64,7 @@ class Wad(private val bytes: ByteArray) {
 
         if (entry.compression != 0) {
             throw AssetException(
-                "invalid WAD3: entry ${entry.name} uses compression ${entry.compression}"
+                "invalid WAD3: entry ${entry.name} uses compression ${entry.compression}",
             )
         }
 

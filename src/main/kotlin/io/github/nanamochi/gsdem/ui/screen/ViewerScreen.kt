@@ -148,7 +148,7 @@ internal class ViewerScreen(
                 add(
                         skin.textButton(localization["export.cancel"]).apply {
                             onClick { exportCancelRequested = true }
-                        }
+                        },
                     )
                     .width(180f)
             }
@@ -174,7 +174,7 @@ internal class ViewerScreen(
                         background("card")
                         pad(10f)
                         add(exportNoticeLabel)
-                    }
+                    },
                 )
                 isVisible = false
             }
@@ -270,7 +270,7 @@ internal class ViewerScreen(
 
                     return false
                 }
-            }
+            },
         )
 
         if (exportRequest != null) {
@@ -496,7 +496,7 @@ internal class ViewerScreen(
         exportProgressBar.value = percent.toFloat()
         exportProgressLabel.setText(localization.format("export.progress", percent))
         exportEtaLabel.setText(
-            localization.format("export.eta", Format.eta(exportEtaSeconds(done, total)))
+            localization.format("export.eta", Format.eta(exportEtaSeconds(done, total))),
         )
         if (headlessExport && done > 0 && (done % 240 == 0 || done == total)) {
             println("export: $done/$total frames ($percent%)")
@@ -529,7 +529,7 @@ internal class ViewerScreen(
                     showExportNotice(
                         exportDestination?.let {
                             localization.format("export.done", it.toString())
-                        } ?: localization["export.done"]
+                        } ?: localization["export.done"],
                     )
                 is VideoExportCancelled -> showExportNotice(localization["export.cancelled"])
                 else ->
@@ -537,7 +537,7 @@ internal class ViewerScreen(
                         localization.format(
                             "export.failed",
                             failure.message ?: failure.toString(),
-                        )
+                        ),
                     )
             }
         }
@@ -570,7 +570,7 @@ internal class ViewerScreen(
             Actions.sequence(
                 Actions.delay(6f),
                 Actions.run { exportNoticeOverlay.isVisible = false },
-            )
+            ),
         )
     }
 

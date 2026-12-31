@@ -225,7 +225,7 @@ data class DeltaField(
             else ->
                 throw MalformedDeltaException(
                     "field \"${name.decodeToString()}\": unsupported field type " +
-                        "0x${flags.bits.toUInt().toString(16)}"
+                        "0x${flags.bits.toUInt().toString(16)}",
                 )
         }
 
@@ -233,7 +233,7 @@ data class DeltaField(
         val needsBits = kind != DeltaKind.String && kind != DeltaKind.TimeWindow8
         if (needsBits && bits !in 1..32) {
             throw MalformedDeltaException(
-                "field \"${name.decodeToString()}\": $bits significant bits is out of range"
+                "field \"${name.decodeToString()}\": $bits significant bits is out of range",
             )
         }
     }

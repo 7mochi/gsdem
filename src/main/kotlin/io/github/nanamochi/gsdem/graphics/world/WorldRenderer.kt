@@ -239,7 +239,7 @@ internal class WorldRenderer(
         styles: Map<Int, ByteArray>,
         time: Float,
     ) {
-        val [origin, angles, _, fov] = scene.camera
+        (val origin, val angles, val fov) = scene.camera
         val viewWidth = width.coerceAtLeast(1)
         val viewHeight = height.coerceAtLeast(1)
         if (
@@ -337,7 +337,7 @@ internal class WorldRenderer(
                     model = model,
                     origin = origin,
                     angles = angles,
-                )
+                ),
             )
         }
 
@@ -346,7 +346,7 @@ internal class WorldRenderer(
 
     private fun rebuildDecals(scene: PresentedScene) {
         decalRevision = scene.decalRevision
-        for ([id, number, name, model, _, origin, _] in scene.decals) {
+        for ((val id, val number, val name, val model, val origin) in scene.decals) {
             if (decalGeometries.containsKey(id)) continue
 
             val index = if (name != null) decalNames[name.lowercase()] ?: continue else number
@@ -395,7 +395,7 @@ internal class WorldRenderer(
                         texture = geometry.texture,
                         first = first,
                         count = count,
-                    )
+                    ),
                 )
             }
         }
@@ -621,7 +621,7 @@ internal class WorldRenderer(
         val active = lights.filter { !it.modelsOnly }.sortedBy { it.origin.dst2(eye) }
         lightCount = active.size.coerceAtMost(MOST_LIGHTS)
         for (slot in 0 until lightCount) {
-            val [origin, radius, color, _] = active[slot]
+            (val origin, val radius, val color) = active[slot]
             val at = 2 * slot * 4
             lightUniforms[at] = origin.x
             lightUniforms[at + 1] = origin.y

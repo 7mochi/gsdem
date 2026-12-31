@@ -202,7 +202,7 @@ internal class ModelRenderer(
             if (request.events) {
                 val attachment = model.mdl.attachments.firstOrNull()
                 if (attachment != null) {
-                    val [_, boneIndex, origin] = attachment
+                    (val boneIndex = bone, val origin) = attachment
                     val bone = bones.getOrNull(boneIndex)
                     if (bone != null) guns[request.holder] = bone.transformPoint(origin)
                 }
@@ -345,7 +345,8 @@ internal class ModelRenderer(
                     5031 -> 3
                     else -> continue
                 }
-            val [_, boneIndex, origin] = model.attachments.getOrNull(attachmentIndex) ?: continue
+            (val boneIndex = bone, val origin) =
+                model.attachments.getOrNull(attachmentIndex) ?: continue
             val bone = bones.getOrNull(boneIndex) ?: continue
             val kind = event.options.trim().toIntOrNull() ?: 0
             val sprite = ((kind % 10) % 3).let { if (it < 0) -it else it }
@@ -362,7 +363,7 @@ internal class ModelRenderer(
                     scale = scale,
                     frame = Random(seed).nextInt(),
                     born = time,
-                )
+                ),
             )
         }
     }
@@ -429,11 +430,11 @@ internal class ModelRenderer(
                     previous = previous,
                     holder = entity.number,
                     animTime = entity.floatField("animtime"),
-                )
+                ),
             )
         }
 
-        for ([model, origin, _, angles] in scene.shells) {
+        for ((val model, val origin, val angles) in scene.shells) {
             result.add(
                 RenderModel(
                     path = model,
@@ -449,7 +450,7 @@ internal class ModelRenderer(
                     blending = List(2) { 0f },
                     holder = 0,
                     events = false,
-                )
+                ),
             )
         }
 
@@ -483,7 +484,7 @@ internal class ModelRenderer(
                     viewmodel = true,
                     holder = -1,
                     startedAt = animation?.startedAt,
-                )
+                ),
             )
         }
 

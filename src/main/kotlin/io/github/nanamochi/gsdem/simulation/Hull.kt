@@ -108,7 +108,7 @@ class Hull(
         while (at is Child.Node) {
             val [planeIndex, children] = nodes.getOrNull(at.index) ?: return SOLID
 
-            val [normal, distance, _] =
+            (val normal, val distance) =
                 planes.getOrNull(planeIndex) ?: Bsp.Plane(Vector3.Zero, 0f, 0)
             val side = if (normal.dot(point) - distance < 0f) 1 else 0
             at = children[side]
@@ -128,7 +128,7 @@ class Hull(
         val nodeIndex = (at as? Child.Node)?.index ?: return null
         if (depth > nodes.size) return null
         val [planeIndex, children] = nodes.getOrNull(nodeIndex) ?: return null
-        val [normal, distance, _] = planes.getOrNull(planeIndex) ?: return null
+        (val normal, val distance) = planes.getOrNull(planeIndex) ?: return null
 
         val front = normal.dot(start) - distance
         val back = normal.dot(end) - distance
@@ -143,7 +143,7 @@ class Hull(
         }
 
         for (faceIndex in nodeFaces.getOrNull(nodeIndex) ?: IntRange.EMPTY) {
-            val [axes, mins, extents, _] = faces.getOrNull(faceIndex) ?: continue
+            (val axes, val mins, val extents) = faces.getOrNull(faceIndex) ?: continue
 
             val inside =
                 (0..1).all { k ->
@@ -182,7 +182,7 @@ class Hull(
         val [planeIndex, children] = nodes.getOrNull(nodeIndex) ?: return true
         if (depth > nodes.size) return true
 
-        val [normal, distance, _] = planes.getOrNull(planeIndex) ?: Bsp.Plane(Vector3.Zero, 0f, 0)
+        (val normal, val distance) = planes.getOrNull(planeIndex) ?: Bsp.Plane(Vector3.Zero, 0f, 0)
         val t1 = normal.dot(p1) - distance
         val t2 = normal.dot(p2) - distance
         if (t1 >= 0f && t2 >= 0f) {
@@ -284,14 +284,14 @@ internal class Materials(text: String) {
 internal fun buildHull(bsp: Bsp, materials: Materials): Hull {
     val leaves = bsp.leafContents
     val nodes =
-        bsp.nodes.map { [plane, children, _, _] ->
+        bsp.nodes.map { (val plane, val children) ->
             Hull.HullNode(
                 plane = plane,
                 children = children.map { hullChild(leaves, it) },
             )
         }
     val nodeFaces =
-        bsp.nodes.map { [_, _, firstFace, faceCount] ->
+        bsp.nodes.map { (val firstFace, val faceCount) ->
             val first = firstFace.coerceAtLeast(0)
             val end = (first + faceCount.coerceAtLeast(0)).coerceAtMost(bsp.faces.size)
             first until end
@@ -356,7 +356,7 @@ internal fun buildHull(bsp: Bsp, materials: Materials): Hull {
             },
         nodes = nodes,
         models =
-            bsp.models.map { [_, _, _, headNodes, _, _, _] ->
+            bsp.models.map { (val headNodes) ->
                 hullChild(leaves, headNodes[0])
             },
         nodeFaces = nodeFaces,

@@ -57,12 +57,12 @@ fun BinaryWriter.writeEntities(
             val schema =
                 update.schema
                     ?: throw MalformedMessageException(
-                        "entity ${update.number} has no delta schema"
+                        "entity ${update.number} has no delta schema",
                     )
             val delta =
                 update.delta
                     ?: throw MalformedMessageException(
-                        "entity ${update.number} has no delta update"
+                        "entity ${update.number} has no delta update",
                     )
             writeDelta(schema, delta, context)
         }
@@ -110,7 +110,7 @@ fun BinaryWriter.writeBaseline(
 
     if (baseline.instanced.size > 63) {
         throw MalformedMessageException(
-            "instanced baseline count ${baseline.instanced.size} exceeds 63"
+            "instanced baseline count ${baseline.instanced.size} exceeds 63",
         )
     }
     writeBits(baseline.instanced.size.toLong(), 6)

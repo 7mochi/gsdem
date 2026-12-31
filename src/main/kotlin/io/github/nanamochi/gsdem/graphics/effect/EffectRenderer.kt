@@ -463,7 +463,7 @@ internal class EffectRenderer(
                                     width = frame.width,
                                     height = frame.height,
                                 )
-                            }
+                            },
                         )
                     }
             }

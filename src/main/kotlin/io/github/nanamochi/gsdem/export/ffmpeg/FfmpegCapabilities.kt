@@ -66,11 +66,11 @@ private fun probe(
                             "30",
                             "-i",
                             "-",
-                        )
+                        ),
                     )
                     addAll(encoder.videoArgs)
                     addAll(listOf("-f", "null", "-"))
-                }
+                },
             )
             .redirectOutput(ProcessBuilder.Redirect.DISCARD)
             .redirectError(ProcessBuilder.Redirect.DISCARD)

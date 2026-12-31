@@ -28,7 +28,7 @@ internal class ExportRunner(
         EncodingPreset.forPath(destination)
             ?: throw IllegalArgumentException(
                 "unsupported video extension for $destination; use " +
-                    EncodingPreset.entries.joinToString(", ") { it.fileExtension }
+                    EncodingPreset.entries.joinToString(", ") { it.fileExtension },
             )
     private val parent =
         destination.parent ?: throw IllegalArgumentException("no folder for $destination")
@@ -66,7 +66,7 @@ internal class ExportRunner(
 
                 reportedFailure = true
                 println(
-                    "export: ${selectedBackend.name} unavailable: ${failure.message ?: failure}"
+                    "export: ${selectedBackend.name} unavailable: ${failure.message ?: failure}",
                 )
 
                 selectedBackend = ExportBackend.CPU
@@ -86,7 +86,7 @@ internal class ExportRunner(
                 "export: $total frames at $fps fps, " +
                     "${size.first}x${size.second}, " +
                     "${"%.3f".format(Locale.ROOT, to - from)} s, " +
-                    selectedBackend.name
+                    selectedBackend.name,
             )
         } catch (failure: Throwable) {
             closeTargets()
@@ -159,7 +159,7 @@ internal class ExportRunner(
         val encoder =
             VaapiBackend.openEncoder(size.first, size.second, fps.toInt(), tempVideo)
                 ?: throw IllegalStateException(
-                    "VAAPI unavailable: ${VaapiBackend.lastFailure ?: "unknown error"}"
+                    "VAAPI unavailable: ${VaapiBackend.lastFailure ?: "unknown error"}",
                 )
 
         return try {

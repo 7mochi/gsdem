@@ -94,7 +94,7 @@ private fun ProtocolBuilder.registerInbound() {
                 delta = false,
                 alwaysBaselineBit = true,
                 offsetBit = false,
-            )
+            ),
         )
     }
     decode(MessageType.SvcDeltaPacketEntities) { reader, context ->
@@ -105,7 +105,7 @@ private fun ProtocolBuilder.registerInbound() {
                 delta = true,
                 alwaysBaselineBit = true,
                 offsetBit = false,
-            )
+            ),
         )
     }
     decode(MessageType.SvcChoke) { _, _ -> SvcChoke }

@@ -75,7 +75,7 @@ internal class KillFeed(
         padTop(KILL_TOP * hudScale)
         padRight(KILL_MARGIN * hudScale)
 
-        for ([_, killer, victim, weapon, teamKill, _] in shown) {
+        for ((val killer, val victim, val weapon, val teamKill) in shown) {
             val row = Table()
             if (killer != null) {
                 val [killerName, killerTeam] = killer.nameAndTeam()
@@ -87,7 +87,7 @@ internal class KillFeed(
                             Color.WHITE,
                             HUD_TEXT_SIZE,
                             fontScaleRatio,
-                        )
+                        ),
                     )
                     .padRight(KILL_GAP * hudScale)
                     .right()
@@ -112,7 +112,7 @@ internal class KillFeed(
                         Color.WHITE,
                         HUD_TEXT_SIZE,
                         fontScaleRatio,
-                    )
+                    ),
                 )
                 .right()
 

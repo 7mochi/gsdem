@@ -96,7 +96,7 @@ class Mdl(
             for ([channel, controller] in bone.controllers.withIndex()) {
                 if (controller != null && controller >= boneControllers.size) {
                     throw AssetException(
-                        "invalid MDL: bone $boneIndex channel $channel names invalid controller $controller"
+                        "invalid MDL: bone $boneIndex channel $channel names invalid controller $controller",
                     )
                 }
             }
@@ -158,7 +158,7 @@ class Mdl(
                         budget,
                     )
                 parsedSequences.add(
-                    parsed.copy(sequence = parsed.sequence.copy(animation = animation))
+                    parsed.copy(sequence = parsed.sequence.copy(animation = animation)),
                 )
             } else {
                 pending.add(index)
@@ -170,7 +170,7 @@ class Mdl(
         for (index in sequenceGroupBytes.keys) {
             if (index !in dependencyIndexes) {
                 throw AssetException(
-                    "invalid MDL: studio sequence group $index is not a dependency"
+                    "invalid MDL: studio sequence group $index is not a dependency",
                 )
             }
         }
@@ -204,7 +204,7 @@ class Mdl(
         if (mainBytes.headerField(10) != 0) {
             if (companionBytes != null) {
                 throw AssetException(
-                    "invalid MDL: model with textures has an unexpected texture companion"
+                    "invalid MDL: model with textures has an unexpected texture companion",
                 )
             }
 
@@ -213,7 +213,7 @@ class Mdl(
             val companion =
                 companionBytes
                     ?: throw AssetException(
-                        "invalid MDL: model has no textures and no texture companion"
+                        "invalid MDL: model has no textures and no texture companion",
                     )
 
             checkFile(companion, "texture companion", STUDIO_HEADER_ID)
@@ -452,7 +452,7 @@ private fun ByteArray.headerName(): String {
 private fun checkFile(bytes: ByteArray, what: String, id: String) {
     if (bytes.size > MAX_STUDIO_MODEL_BYTES) {
         throw AssetException(
-            "invalid MDL: $what of ${bytes.size} bytes exceeds $MAX_STUDIO_MODEL_BYTES"
+            "invalid MDL: $what of ${bytes.size} bytes exceeds $MAX_STUDIO_MODEL_BYTES",
         )
     }
 
@@ -512,7 +512,7 @@ private fun parseBones(bytes: ByteArray, count: Int, offset: Int): List<Mdl.Bone
                     in 0..Int.MAX_VALUE -> raw
                     else ->
                         throw AssetException(
-                            "invalid MDL: bone $index channel $channel names invalid controller $raw"
+                            "invalid MDL: bone $index channel $channel names invalid controller $raw",
                         )
                 }
             }
@@ -524,7 +524,7 @@ private fun parseBones(bytes: ByteArray, count: Int, offset: Int): List<Mdl.Bone
                 controllers = controllers,
                 value = bytes.finiteFloats(at + 64, 6, "bone", index),
                 scale = bytes.finiteFloats(at + 88, 6, "bone", index),
-            )
+            ),
         )
     }
 
@@ -639,7 +639,7 @@ private fun parseSequence(
     val blends = bytes.intAt(at + 120)
     if (blends != 1 && blends != 2 && blends != 4) {
         throw AssetException(
-            "invalid MDL: sequence $index has $blends blends; only 1, 2 and 4 are supported"
+            "invalid MDL: sequence $index has $blends blends; only 1, 2 and 4 are supported",
         )
     }
 
@@ -723,7 +723,7 @@ private fun decodeAnimation(
                 .start
         } catch (_: AssetException) {
             throw AssetException(
-                "invalid MDL: sequence $sequence animation offsets lie outside the file"
+                "invalid MDL: sequence $sequence animation offsets lie outside the file",
             )
         }
 
@@ -825,7 +825,7 @@ private fun parseTextures(bytes: ByteArray, count: Int, offset: Int): List<Mdl.T
         val pixelsCount = width.toLong() * height.toLong()
         if (pixelsCount > pixelsLeft.toLong())
             throw AssetException(
-                "invalid MDL: texture pixels exceed $MAX_STUDIO_ASSET_TEXTURE_PIXELS"
+                "invalid MDL: texture pixels exceed $MAX_STUDIO_ASSET_TEXTURE_PIXELS",
             )
 
         pixelsLeft -= pixelsCount.toInt()
@@ -846,7 +846,7 @@ private fun parseTextures(bytes: ByteArray, count: Int, offset: Int): List<Mdl.T
                 height = height,
                 pixels = bytes.copyOfRange(pixelsAt, pixelsEnd),
                 palette = Palette(bytes.copyOfRange(pixelsEnd, paletteEnd.toInt())),
-            )
+            ),
         )
     }
 
@@ -873,7 +873,7 @@ private fun parseSkinFamilies(
 
     if (referencesRaw > MAX_STUDIO_TEXTURES) {
         throw AssetException(
-            "invalid MDL: skin reference count $referencesRaw exceeds $MAX_STUDIO_TEXTURES"
+            "invalid MDL: skin reference count $referencesRaw exceeds $MAX_STUDIO_TEXTURES",
         )
     }
 
@@ -898,7 +898,7 @@ private fun parseSkinFamilies(
             val texture = bytes.i16At(at)
             if (texture !in 0 until textures) {
                 throw AssetException(
-                    "invalid MDL: skin family $family reference $reference names invalid texture $texture"
+                    "invalid MDL: skin family $family reference $reference names invalid texture $texture",
                 )
             }
             texture
@@ -923,7 +923,7 @@ private fun parseBodyParts(
         val modelsCount = bytes.intAt(at + 64)
         if (modelsCount < 1)
             throw AssetException(
-                "invalid MDL: body part $index has invalid model count $modelsCount"
+                "invalid MDL: body part $index has invalid model count $modelsCount",
             )
 
         val base = bytes.intAt(at + 68)
@@ -967,7 +967,7 @@ private fun parsePoints(
     val [pointCount, pointStart] = table(bytes, what, count, info, 1, MAX_STUDIO_VERTICES)
     if (pointCount > budget.points)
         throw AssetException(
-            "invalid MDL: part $part model $model $what exceeds $MAX_STUDIO_ASSET_POINTS"
+            "invalid MDL: part $part model $model $what exceeds $MAX_STUDIO_ASSET_POINTS",
         )
 
     budget.points -= pointCount
@@ -977,7 +977,7 @@ private fun parsePoints(
         val bone = bytes[pointStart + index].toInt() and 0xFF
         if (bone >= bones) {
             throw AssetException(
-                "invalid MDL: part $part model $model $what $index names bone $bone outside the model's bones"
+                "invalid MDL: part $part model $model $what $index names bone $bone outside the model's bones",
             )
         }
         Mdl.Point(bytes.finiteVec3(dataStart + index * 12, what, index), bone)
@@ -1034,28 +1034,28 @@ private fun parseSubmodel(
             val declared = bytes.intAt(meshAt)
             if (declared < 0) {
                 throw AssetException(
-                    "invalid MDL: part $part model $model mesh $meshIndex has invalid triangle count $declared"
+                    "invalid MDL: part $part model $model mesh $meshIndex has invalid triangle count $declared",
                 )
             }
 
             val skinReference = bytes.intAt(meshAt + 8)
             if (skinReference !in 0 until skinReferences) {
                 throw AssetException(
-                    "invalid MDL: part $part model $model mesh $meshIndex has invalid skin reference $skinReference"
+                    "invalid MDL: part $part model $model mesh $meshIndex has invalid skin reference $skinReference",
                 )
             }
 
             val commands = bytes.intAt(meshAt + 4)
             if (commands < 0)
                 throw AssetException(
-                    "invalid MDL: part $part model $model mesh $meshIndex commands lie outside the file"
+                    "invalid MDL: part $part model $model mesh $meshIndex commands lie outside the file",
                 )
 
             val triangles =
                 decodeCommands(bytes, commands, vertices.size, normals.size, trianglesLeft, budget)
             if (triangles.size != declared) {
                 throw AssetException(
-                    "invalid MDL: part $part model $model mesh $meshIndex decoded ${triangles.size} triangles, declared $declared"
+                    "invalid MDL: part $part model $model mesh $meshIndex decoded ${triangles.size} triangles, declared $declared",
                 )
             }
             Mdl.Mesh(skinReference, triangles)
@@ -1099,7 +1099,7 @@ private fun decodeCommands(
             val t = meshValue(bytes, at + 6)
             if (vertex !in 0 until vertices || normal !in 0 until normals) {
                 throw AssetException(
-                    "invalid MDL: a mesh corner lies outside the model's vertices or normals"
+                    "invalid MDL: a mesh corner lies outside the model's vertices or normals",
                 )
             }
 
@@ -1142,7 +1142,7 @@ private class AnimationBudget(var remaining: Int) {
         val cost = frames.toLong() * 3L
         if (cost > remaining.toLong())
             throw AssetException(
-                "invalid MDL: studio animation exceeds $MAX_STUDIO_ANIMATION_BYTES decoded bytes"
+                "invalid MDL: studio animation exceeds $MAX_STUDIO_ANIMATION_BYTES decoded bytes",
             )
         remaining -= cost.toInt()
     }

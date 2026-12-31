@@ -27,7 +27,7 @@ internal class Model(
                     width = texture.width,
                     height = texture.height,
                     pixels = pixels,
-                )
+                ),
             )
         }
 
@@ -38,7 +38,7 @@ internal class Model(
                     width = 1,
                     height = 1,
                     pixels = byteArrayOf(-1, -1, -1, -1),
-                )
+                ),
             )
         }
 
@@ -60,13 +60,14 @@ internal class Model(
             mdl.skinFamilies.getOrNull(skin.coerceAtLeast(0)) ?: mdl.skinFamilies.firstOrNull()
         val perTexture = LinkedHashMap<Int, ArrayList<TemplateVertex>>()
 
-        for ([_, base, submodels] in mdl.bodyParts) {
+        for ((val base, val submodels = models) in mdl.bodyParts) {
             val count = submodels.size
             if (count == 0) continue
 
             val divisor = base.coerceAtLeast(1)
             val index = ((body / divisor) % count + count) % count
-            val [_, vertices, normals, modelMeshes] = submodels.getOrNull(index) ?: continue
+            (val vertices, val normals, val modelMeshes = meshes) =
+                submodels.getOrNull(index) ?: continue
 
             for ([skinReference, triangles] in modelMeshes) {
                 val texture =
@@ -109,7 +110,7 @@ internal class Model(
                                     scaleV = 32f / height,
                                     chrome = chrome,
                                     flat = flat,
-                                )
+                                ),
                             )
                     }
                 }

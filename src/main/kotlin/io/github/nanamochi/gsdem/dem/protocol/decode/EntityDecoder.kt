@@ -84,7 +84,7 @@ fun readEntities(
         updates.add(EntityUpdate(number, remove, custom, newBaseline, offset, schema, updateDelta))
         if (updates.size > 2 * MAX_PACKET_ENTITIES) {
             throw MalformedMessageException(
-                "entity update count ${updates.size} exceeds limit ${2 * MAX_PACKET_ENTITIES}"
+                "entity update count ${updates.size} exceeds limit ${2 * MAX_PACKET_ENTITIES}",
             )
         }
     }
@@ -479,7 +479,7 @@ private fun BinaryReader.readBytePacketBody(
         }
         if (updates.size > 2 * MAX_PACKET_ENTITIES) {
             throw MalformedMessageException(
-                "entity update count ${updates.size} exceeds limit ${2 * MAX_PACKET_ENTITIES}"
+                "entity update count ${updates.size} exceeds limit ${2 * MAX_PACKET_ENTITIES}",
             )
         }
     }
@@ -666,7 +666,7 @@ private fun BinaryReader.readPacketEntitiesV38Body(
         val header = readEntityHeaderV38()
         if (header.number >= 2048) {
             throw MalformedMessageException(
-                "entity number count ${header.number} exceeds limit 2047"
+                "entity number count ${header.number} exceeds limit 2047",
             )
         }
         if (header.mask and 0x10 != 0) {
@@ -686,12 +686,12 @@ private fun BinaryReader.readPacketEntitiesV38Body(
                 )
             }
             updates.add(
-                EntityUpdate(header.number, false, custom, null, 0, schema, builder.build())
+                EntityUpdate(header.number, false, custom, null, 0, schema, builder.build()),
             )
         }
         if (updates.size > 2 * MAX_PACKET_ENTITIES) {
             throw MalformedMessageException(
-                "entity update count ${updates.size} exceeds limit ${2 * MAX_PACKET_ENTITIES}"
+                "entity update count ${updates.size} exceeds limit ${2 * MAX_PACKET_ENTITIES}",
             )
         }
     }

@@ -112,7 +112,7 @@ internal class PlaybackControls(
 
                         return false
                     }
-                }
+                },
             )
         }
     private val speedDownButton = iconButton(skin, "◀◀") { playback.speedDown() }
@@ -182,7 +182,7 @@ internal class PlaybackControls(
         speedLabel.setText(Format.speed(playback.speed))
         timeLabel.setText(
             "${Format.time(time, truncate = true)} / " +
-                "${Format.time(playback.duration, truncate = true)}"
+                "${Format.time(playback.duration, truncate = true)}",
         )
     }
 

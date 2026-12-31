@@ -27,11 +27,11 @@ fun BinaryWriter.writeDelta(schema: DeltaSchema, update: DeltaUpdate, context: E
         writeBits(update.mask[i].toLong() and 0xFFL, 8)
     }
 
-    for ((index, raw) in update.values.sortedBy { it.first }) {
+    for ([index, raw] in update.values.sortedBy { it.first }) {
         val field =
             schema.fields.getOrNull(index)
                 ?: throw MalformedMessageException(
-                    "delta \"${schema.nameLossy()}\" has no field index $index"
+                    "delta \"${schema.nameLossy()}\" has no field index $index",
                 )
         writeValue(field, raw)
     }

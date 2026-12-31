@@ -7,7 +7,7 @@ fun readMoveVarsV27(reader: BinaryReader): SvcNewMovevars =
     SvcNewMovevars(
         reader.captureBytes {
             repeat(14) { reader.readUInt() }
-        }
+        },
     )
 
 fun readMoveVarsV35(reader: BinaryReader): SvcNewMovevars =
@@ -15,7 +15,7 @@ fun readMoveVarsV35(reader: BinaryReader): SvcNewMovevars =
         reader.captureBytes {
             repeat(16) { reader.readUInt() }
             reader.readString()
-        }
+        },
     )
 
 fun readMoveVarsV38(reader: BinaryReader): ByteArray = reader.captureBytes {

@@ -202,7 +202,7 @@ internal object ModelPose {
         model: Mdl,
         controllers: List<Double>,
     ): List<Double> =
-        model.boneControllers.map { [_, axis, wraps, start, end, _, index] ->
+        model.boneControllers.map { (val axis, val wraps, val start, val end, val index) ->
             val startValue = start.toDouble()
             val endValue = end.toDouble()
             val value =
@@ -316,7 +316,7 @@ internal object ModelPose {
                     quaternionSlerp(angleQuaternion(first), angleQuaternion(second), fraction)
                 } else {
                     angleQuaternion(first)
-                }
+                },
             )
 
             val position = DoubleArray(3)
@@ -447,7 +447,7 @@ internal object ModelPose {
                     1.0 - 2.0 * q[0] * q[0] - 2.0 * q[1] * q[1],
                     position[2],
                 ),
-            )
+            ),
         )
 
     private fun placementMatrix(
@@ -456,7 +456,7 @@ internal object ModelPose {
     ): BoneTransform {
         val rows =
             angleMatrix(
-                doubleArrayOf(-angles.x.toDouble(), angles.y.toDouble(), angles.z.toDouble())
+                doubleArrayOf(-angles.x.toDouble(), angles.y.toDouble(), angles.z.toDouble()),
             )
 
         return BoneTransform(
@@ -464,7 +464,7 @@ internal object ModelPose {
                 listOf(rows[0][0], rows[0][1], rows[0][2], origin.x.toDouble()),
                 listOf(rows[1][0], rows[1][1], rows[1][2], origin.y.toDouble()),
                 listOf(rows[2][0], rows[2][1], rows[2][2], origin.z.toDouble()),
-            )
+            ),
         )
     }
 

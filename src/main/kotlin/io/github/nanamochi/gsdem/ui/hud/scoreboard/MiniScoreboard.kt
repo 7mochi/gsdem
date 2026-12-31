@@ -66,7 +66,7 @@ internal class MiniScoreboard(
 
         val fragsText = shown.map { it.frags.toString() }
         val maxFrags = fragsText.maxOf { hudTextWidth(labelFont, it, scale = fontScaleRatio) }
-        val maxName: Float = shown.maxOf { [name, _, teamNumber] ->
+        val maxName: Float = shown.maxOf { (val name, val teamNumber) ->
             name.colorize(teamNumber.miniTeamColor(), true).fold(0f) { total, part ->
                 total + hudTextWidth(labelFont, part.text, scale = fontScaleRatio)
             }
@@ -81,7 +81,7 @@ internal class MiniScoreboard(
         padLeft(MINI_LEFT * hudScale)
         padTop(MINI_TOP * hudScale)
 
-        shown.forEachIndexed { index, [scoreName, _, teamNumber] ->
+        shown.forEachIndexed { index, (val scoreName = name, val teamNumber) ->
             val dim = teamNumber.miniTeamColor().dimmed()
             val row = Table()
             val frags = hudLabel(labelFont, fragsText[index], dim, HUD_TEXT_SIZE, fontScaleRatio)
@@ -121,7 +121,7 @@ internal class MiniScoreboard(
         val maxFrags = rows.maxOf {
             hudTextWidth(labelFont, it.frags.toString(), scale = fontScaleRatio)
         }
-        val maxName: Float = rows.maxOf { [name, _, teamNumber] ->
+        val maxName: Float = rows.maxOf { (val name, val teamNumber) ->
             name.colorize(teamNumber.miniTeamColor(), true).fold(0f) { total, part ->
                 total + hudTextWidth(labelFont, part.text, scale = fontScaleRatio)
             }

@@ -58,7 +58,7 @@ fun parseDescription(reader: BinaryReader, name: ByteArray, meta: DeltaSchema): 
     val count = reader.readBits(16).toInt()
     if (count > MAX_SCHEMA_FIELDS) {
         throw MalformedDeltaException(
-            "schema \"${name.decodeToString()}\" has $count fields (limit $MAX_SCHEMA_FIELDS)"
+            "schema \"${name.decodeToString()}\" has $count fields (limit $MAX_SCHEMA_FIELDS)",
         )
     }
 
@@ -76,7 +76,7 @@ fun parseDescription(reader: BinaryReader, name: ByteArray, meta: DeltaSchema): 
                 uint(4).toInt(),
                 uint(5),
                 uint(6),
-            )
+            ),
         )
     }
 

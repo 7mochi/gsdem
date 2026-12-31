@@ -134,14 +134,14 @@ internal constructor(
             val entry =
                 encoders[message::class]
                     ?: throw MalformedMessageException(
-                        "message ${message::class.simpleName} has no writer for protocol $version"
+                        "message ${message::class.simpleName} has no writer for protocol $version",
                     )
 
             val opcode =
                 idMapping.rawId(entry.type)
                     ?: throw MalformedMessageException(
                         "message ${message::class.simpleName} (${entry.type.engineName}) " +
-                            "is not used by protocol $version"
+                            "is not used by protocol $version",
                     )
             writer.writeUByte(opcode)
             @Suppress("UNCHECKED_CAST")
@@ -165,14 +165,14 @@ internal constructor(
         val definition =
             context.userMessages.getOrNull(message.id)
                 ?: throw MalformedMessageException(
-                    "user message ${message.id} was never registered"
+                    "user message ${message.id} was never registered",
                 )
         writer.writeUByte(message.id)
         val fixedSize = definition.size
         if (fixedSize != null) {
             if (message.data.size != fixedSize) {
                 throw MalformedMessageException(
-                    "user message ${message.id} needs $fixedSize bytes, has ${message.data.size}"
+                    "user message ${message.id} needs $fixedSize bytes, has ${message.data.size}",
                 )
             }
         } else {

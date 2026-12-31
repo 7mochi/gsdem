@@ -60,7 +60,7 @@ fun readSoundFadeV35(reader: BinaryReader): LegacySvcSoundFade =
             reader.readUByte()
             reader.readUByte()
             reader.readUByte()
-        }
+        },
     )
 
 fun readSoundV38(reader: BinaryReader): LegacySvcSound {

@@ -90,7 +90,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                         origin = light.origin.cpy(),
                         radius = radius,
                         color = light.color.cpy(),
-                    )
+                    ),
                 )
             }
         }
@@ -399,11 +399,17 @@ internal class Effects(private val state: EffectState = EffectState()) {
                             born = born,
                             life = 0.1,
                             gunHolder = if (first) gunHolder else null,
-                        )
+                        ),
                     )
                     first = false
                     if (hit == null) break
-                    val [_, point, hitNormal, _, player, _, renderMode, hitEntity] = hit
+                    (
+                        val point,
+                        val hitNormal = normal,
+                        val player,
+                        val renderMode,
+                        val hitEntity = entity) =
+                        hit
                     if (player != null) {
                         sourcePos = Vector3(point).add(Vector3(direction).scl(1f))
                         passed = player
@@ -450,7 +456,8 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     }
                     if (world == null) break
                     val start = Vector3(point).add(Vector3(direction).scl(8f))
-                    val [_, beyondEnd, _, _, beyondAllSolid] = world.trace(start, destPos)
+                    (val beyondEnd = end, val beyondAllSolid = allSolid) =
+                        world.trace(start, destPos)
                     if (beyondAllSolid) break
                     val exit = world.trace(beyondEnd, point).end
                     val thickness = exit.dst(point)
@@ -505,7 +512,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                             life = 0.1,
                             gunHolder = -1,
                             scroll = scroll,
-                        )
+                        ),
                     )
                 }
             }
@@ -545,7 +552,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
             var gravity = true
             val hit = activeHull?.trace(from, next)?.takeIf { [fraction] -> fraction < 1f }
             if (hit != null) {
-                val [fraction, _, normal, _, _] = hit
+                (val fraction, val normal) = hit
                 origin = Vector3(from).add(Vector3(velocity).scl(fraction * dt))
 
                 var damp = 0.5f
@@ -613,7 +620,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
             var origin = next
             var stopped = false
             if (hit != null) {
-                val [_, hitEnd, hitNormal, _, _] = hit
+                (val hitEnd = end, val hitNormal = normal) = hit
                 origin = hitEnd
 
                 var damp = 0.5f
@@ -707,7 +714,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
         }
         val world = activeHull
         if (world != null) {
-            val [fraction, point, normal, _, _] = world.trace(start, end)
+            (val fraction, val point = end, val normal) = world.trace(start, end)
             offer(
                 ShotHit(
                     fraction = fraction,
@@ -718,7 +725,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     material = world.material(0, start, end),
                     renderMode = 0,
                     entity = 0,
-                )
+                ),
             )
         }
         for (entity in activeEntities) {
@@ -763,7 +770,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                             material = 'F'.code,
                             renderMode = 0,
                             entity = 0,
-                        )
+                        ),
                     )
                 }
             } else if (entity.intField("solid") == SOLID_BSP && world != null) {
@@ -773,7 +780,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     val origin = entity.origin()
                     val localStart = Vector3(start).sub(origin)
                     val localEnd = Vector3(end).sub(origin)
-                    val [fraction, endPoint, normal, _, _] =
+                    (val fraction, val endPoint = end, val normal) =
                         world.trace(localStart, localEnd, model)
                     val at = Vector3(endPoint).add(origin)
                     offer(
@@ -786,7 +793,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                             material = null,
                             renderMode = entity.intField("rendermode"),
                             entity = number,
-                        )
+                        ),
                     )
                 }
             }
@@ -877,7 +884,8 @@ internal class Effects(private val state: EffectState = EffectState()) {
             }
 
             if (hitShot != null) {
-                val [_, point, _, brush, _, material, renderMode, hitEntity] = hitShot
+                (val point, val brush, val material, val renderMode, val hitEntity = entity) =
+                    hitShot
                 val materialCode =
                     if (buckshot || (mp5 && tracer)) {
                         null
@@ -925,7 +933,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                 entity = entity,
                 origin = localOrigin,
                 map = map,
-            )
+            ),
         )
         state.decalRevision++
     }
@@ -997,7 +1005,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                 lengthFactor = TRACER_LENGTH,
                 born = born,
                 die = born + length / TRACER_SPEED,
-            )
+            ),
         )
     }
 
@@ -1045,7 +1053,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     born = born,
                     die = born + life,
                     spark = true,
-                )
+                ),
             )
         }
         repeat(quantity * 4) {
@@ -1067,7 +1075,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     paletteColor = color,
                     gravity = GRAVITY,
                     fadeOut = true,
-                )
+                ),
             )
         }
     }
@@ -1091,7 +1099,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                 additive = true,
                 fadeDuration = 2f,
                 glow = true,
-            )
+            ),
         )
     }
 
@@ -1140,7 +1148,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                                 random.float(-127f, 128f),
                                 random.float(-127f, 128f),
                             )
-                            .scl(spreadScale)
+                            .scl(spreadScale),
                     )
             val frame = random.next().toFloat()
             val ballLife = life + random.float(0f, 4f)
@@ -1160,7 +1168,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     glow = true,
                     collides = true,
                     stepped = true,
-                )
+                ),
             )
         }
     }
@@ -1207,7 +1215,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     ),
                 born = born,
                 life = 2.5,
-            )
+            ),
         )
     }
 
@@ -1240,7 +1248,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                     alpha = 250f / 255f,
                     paletteColor = impact,
                     animate = true,
-                )
+                ),
             )
         }
 
@@ -1273,7 +1281,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                         frame = frame,
                         gravity = 400f,
                         randomFrame = true,
-                    )
+                    ),
                 )
             }
         }
@@ -1391,7 +1399,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                 scroll = body.byteAt(23) * 0.1f,
                 startFrame = body.byteAt(14).toFloat(),
                 frameRate = body.byteAt(15).toFloat(),
-            )
+            ),
         )
     }
 
@@ -1431,7 +1439,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                 color = color,
                 life = life,
                 head = origin?.cpy(),
-            )
+            ),
         )
     }
 }

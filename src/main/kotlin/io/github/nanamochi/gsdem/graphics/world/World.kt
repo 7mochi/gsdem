@@ -40,7 +40,7 @@ internal class World(
             Materials(
                 runCatching { content.read("sound/materials.txt").decodeToString() }
                     .getOrNull()
-                    .orEmpty()
+                    .orEmpty(),
             )
         hull = buildHull(bsp, materials)
         skyName =
@@ -76,7 +76,7 @@ internal class World(
                             width = 16,
                             height = 16,
                             pixels = missingPixels(),
-                        )
+                        ),
                     )
                 }
             } else {
@@ -94,7 +94,7 @@ internal class World(
                             width = mip.width,
                             height = mip.height,
                             pixels = mip.toRgba(),
-                        )
+                        ),
                     )
                 }
 
@@ -152,7 +152,7 @@ internal class World(
                         scroll = scroll,
                         twoSided = twoSided,
                         normal = normal,
-                    )
+                    ),
                 )
             }
         }
@@ -165,7 +165,7 @@ internal class World(
         val vertices = ArrayList<Float>()
         val indicesByModel = List(bsp.models.size) { LinkedHashMap<Int, ArrayList<Int>>() }
         for ([model, texture, points, info, light, warp, scroll, twoSided, normal] in polygons) {
-            val [_, textureWidth, textureHeight, _] = textures[texture]
+            (val textureWidth = width, val textureHeight = height) = textures[texture]
             val base = vertices.size / WORLD_VERTEX_FLOATS
             val styleStep =
                 if (light != null) (light.width + 2).toFloat() / ATLAS_WIDTH.toFloat() else 0f
@@ -188,7 +188,7 @@ internal class World(
                         light = light,
                         styleStep = styleStep,
                         styles = styles,
-                    )
+                    ),
                 )
             }
 
@@ -347,7 +347,12 @@ internal class World(
             }
         }
 
-        for ([_, _, width, mapHeight, _, lightX, lightY, lightData] in lights.values) {
+        for ((
+            val width,
+            val mapHeight = height,
+            val lightX = x,
+            val lightY = y,
+            val lightData = data) in lights.values) {
             val styleCount = lightData.styles.count { (it.toInt() and 0xFF) != 255 }
             val perStyle = width * mapHeight * 3
             val data = lightData.data
@@ -411,7 +416,7 @@ private fun decalClip(
                     position = Vector3(aPosition).lerp(bPosition, f),
                     u = aU + (bU - aU) * f,
                     v = aV + (bV - aV) * f,
-                )
+                ),
             )
         }
     }

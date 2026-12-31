@@ -173,8 +173,8 @@ private fun String.hudPlaces(): Map<String, Place> {
 }
 
 private fun Spr.added(place: Place): ByteArray? {
-    val [_, placeX, placeY, placeWidth, placeHeight] = place
-    val [_, _, width, height, indices, _] = frames.firstOrNull() ?: return null
+    (val placeX = x, val placeY = y, val placeWidth = width, val placeHeight = height) = place
+    (val width, val height, val indices) = frames.firstOrNull() ?: return null
     val pixels = ByteArray(placeWidth * placeHeight * 4)
 
     for (row in 0 until placeHeight) {
@@ -202,8 +202,8 @@ private fun Spr.added(place: Place): ByteArray? {
 }
 
 private fun Spr.cut(place: Place): ByteArray? {
-    val [_, placeX, placeY, placeWidth, placeHeight] = place
-    val [_, _, width, height, indices, _] = frames.firstOrNull() ?: return null
+    (val placeX = x, val placeY = y, val placeWidth = width, val placeHeight = height) = place
+    (val width, val height, val indices) = frames.firstOrNull() ?: return null
     val pixels = ByteArray(placeWidth * placeHeight * 4)
     val last = palette.rgb(palette.size - 1)
 

@@ -145,7 +145,7 @@ class BinaryReader(
         bitPosition = at * 8
         if (count.toLong() > remaining) {
             throw EOFException(
-                "read of $count bytes at byte $position exceeds remaining $remaining"
+                "read of $count bytes at byte $position exceeds remaining $remaining",
             )
         }
         val value = bytes.copyOfRange(at, at + count)
