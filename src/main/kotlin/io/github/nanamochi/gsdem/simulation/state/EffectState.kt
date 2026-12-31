@@ -16,61 +16,48 @@ internal class EffectState {
     var nextDecalId: Long = 0L
     var decalRevision: Long = 0L
     var beamMade: Long = 0L
+    var lastStep: Double? = null
+    var egonShooter: Int? = null
 
     fun copy(): EffectState =
         EffectState().also { copy ->
-            sprites.mapTo(copy.sprites) {
-                it.copy(
-                    origin = it.origin.cpy(),
-                    velocity = it.velocity.cpy(),
-                    color = it.color.cpy(),
-                )
-            }
-            beams.mapTo(copy.beams) {
-                it.copy(
-                    start = it.start.cpy(),
-                    end = it.end.cpy(),
-                    color = it.color.cpy(),
-                )
-            }
-            trails.mapTo(copy.trails) { it.copy() }
-            streaks.mapTo(copy.streaks) {
-                it.copy(
-                    origin = it.origin.cpy(),
-                    velocity = it.velocity.cpy(),
-                    color = it.color.cpy(),
-                )
-            }
-            shells.mapTo(copy.shells) {
-                it.copy(
-                    origin = it.origin.cpy(),
-                    velocity = it.velocity.cpy(),
-                    angles = it.angles.cpy(),
-                    spin = it.spin.cpy(),
-                )
-            }
+            copy.sprites.addAll(sprites)
+            copy.beams.addAll(beams)
+            copy.trails.addAll(trails.map { it.copy() })
+            copy.streaks.addAll(streaks)
+            copy.shells.addAll(shells)
             copy.tracerCounts.putAll(tracerCounts)
-            decals.mapTo(copy.decals) { it.copy(origin = it.origin.cpy()) }
-            lights.mapTo(copy.lights) {
-                it.copy(
-                    light =
-                        it.light.copy(
-                            origin = it.light.origin.cpy(),
-                            color = it.light.color.cpy(),
-                        )
-                )
-            }
+            copy.decals.addAll(decals)
+            copy.lights.addAll(lights)
             copy.nextId = nextId
             copy.nextDecalId = nextDecalId
             copy.decalRevision = decalRevision
             copy.beamMade = beamMade
+            copy.lastStep = lastStep
+            copy.egonShooter = egonShooter
         }
+
+    fun retainedBytes(): Long {
+        val lists =
+            sprites.size +
+                beams.size +
+                trails.size +
+                streaks.size +
+                shells.size +
+                decals.size +
+                lights.size
+        var bytes = 256L + lists * 8L + tracerCounts.size * 48L
+        for (trail in trails) bytes += 64L + trail.points.size * 40L
+
+        return bytes
+    }
 
     fun clear() {
         clearMap()
         tracerCounts.clear()
         nextDecalId = 0L
         decalRevision = 0L
+        lastStep = null
     }
 
     fun clearMap() {
@@ -84,6 +71,7 @@ internal class EffectState {
         decalRevision++
         nextId = 0L
         beamMade = 0L
+        egonShooter = null
     }
 }
 

@@ -51,13 +51,11 @@ private val SHOT_DECALS = listOf("{shot1", "{shot2", "{shot3", "{shot4", "{shot5
 
 /** Temporary effects built from server messages and client events. */
 internal class Effects(private val state: EffectState = EffectState()) {
-    private var lastStep: Double? = null
     private var viewEye = Vector3.Zero
     private var activeHull: Hull? = null
     private var activeModels: Map<Int, String> = emptyMap()
     private var activeEntities: List<EntityState> = emptyList()
     private var activeMaxClients = 0
-    private var egonShooter: Int? = null
 
     val sprites: List<SpriteEffect>
         get() = state.sprites
@@ -490,7 +488,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
                 random.skip()
                 if (bparam1 == 0 || !firstPerson) return
                 if (state.beams.any { [sprite] -> sprite == EGON_SPRITE }) return
-                egonShooter = entity
+                state.egonShooter = entity
                 val start = Vector3(eye)
                 val far = Vector3(eye).add(Vector3(forward).scl(2048f))
                 val end = traceShot(eye, far, setOf(entity))?.point ?: far
@@ -513,7 +511,7 @@ internal class Effects(private val state: EffectState = EffectState()) {
             }
             "events/egon_stop.sc" -> {
                 state.beams.removeAll { [sprite] -> sprite == EGON_SPRITE }
-                egonShooter = null
+                state.egonShooter = null
             }
         }
     }
@@ -530,8 +528,8 @@ internal class Effects(private val state: EffectState = EffectState()) {
         activeModels = models
         activeEntities = entities
         activeMaxClients = maxClients
-        val dt = lastStep?.let { (time - it).coerceIn(0.0, 1.0).toFloat() } ?: 0f
-        lastStep = time
+        val dt = state.lastStep?.let { (time - it).coerceIn(0.0, 1.0).toFloat() } ?: 0f
+        state.lastStep = time
         state.sprites.removeAll { it.expired(time) }
         for (index in state.sprites.indices) {
             val sprite = state.sprites[index]
@@ -654,7 +652,8 @@ internal class Effects(private val state: EffectState = EffectState()) {
             val start = Vector3(camera.origin)
             val far = Vector3(camera.origin).add(Vector3(forward).scl(2048f))
             val end =
-                traceShot(camera.origin, far, egonShooter?.let(::setOf) ?: emptySet())?.point ?: far
+                traceShot(camera.origin, far, state.egonShooter?.let(::setOf) ?: emptySet())?.point
+                    ?: far
             for (index in state.beams.indices) {
                 val beam = state.beams[index]
                 if (beam.sprite == EGON_SPRITE) {
@@ -687,13 +686,11 @@ internal class Effects(private val state: EffectState = EffectState()) {
     fun snapshot(): EffectState = state.copy()
 
     private fun resetRuntime() {
-        lastStep = null
         viewEye = Vector3.Zero
         activeHull = null
         activeModels = emptyMap()
         activeEntities = emptyList()
         activeMaxClients = 0
-        egonShooter = null
     }
 
     private fun traceShot(

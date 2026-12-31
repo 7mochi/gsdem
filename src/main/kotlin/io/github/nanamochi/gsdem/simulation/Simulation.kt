@@ -21,7 +21,6 @@ import io.github.nanamochi.gsdem.dem.protocol.Protocols
 import io.github.nanamochi.gsdem.simulation.state.Camera
 import io.github.nanamochi.gsdem.simulation.state.ClientState
 import io.github.nanamochi.gsdem.simulation.state.DynamicLight
-import io.github.nanamochi.gsdem.simulation.state.EffectState
 import io.github.nanamochi.gsdem.simulation.state.EntityState
 import io.github.nanamochi.gsdem.simulation.state.EventSource
 import io.github.nanamochi.gsdem.simulation.state.Gait
@@ -36,7 +35,6 @@ import io.github.nanamochi.gsdem.simulation.state.Status
 import io.github.nanamochi.gsdem.simulation.state.ViewModelAnimation
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.TreeMap
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.truncate
@@ -44,7 +42,6 @@ import kotlinx.io.bytestring.ByteString
 import kotlinx.io.bytestring.decodeToString
 
 private const val DEFAULT_FOV = 90f
-private const val CHECKPOINT_INTERVAL = 10.0
 private const val INTERPOLATION = 0.1
 private const val TELEPORT = 128f
 private const val CAMERA_RECENT = 64
@@ -64,8 +61,14 @@ private const val DIMLIGHT_COLOR = 100f
 private const val ENTITY_LIGHT_RADIUS = 200f
 private const val ENTITY_LIGHT_COLOR = 100f
 
-/** Sequential simulation of one demo. Moving back restarts from the first group. */
-class Simulation(bytes: ByteArray) {
+/** Sequential simulation of one demo. Moving back restarts from the nearest checkpoint. */
+class Simulation
+private constructor(
+    private val bytes: ByteArray,
+    private val checkpoints: Checkpoints,
+) {
+    constructor(bytes: ByteArray) : this(bytes, Checkpoints())
+
     constructor(path: Path) : this(Files.readAllBytes(path))
 
     private val reader = DemoReader(bytes)
@@ -92,11 +95,9 @@ class Simulation(bytes: ByteArray) {
     private var sequenceChanges = HashMap<Int, SequenceChange>()
     private var effects = Effects()
     private val recentCameras = ArrayDeque<CameraSample>()
-    private val checkpoints = TreeMap<Double, Checkpoint>()
 
-    init {
-        checkpoints[0.0] = captureCheckpoint(0.0)
-    }
+    /** Checkpoint-indexing simulation for the same demo. */
+    internal fun indexer(): Simulation = Simulation(bytes, checkpoints)
 
     val header: Header
         get() = reader.header
@@ -164,18 +165,18 @@ class Simulation(bytes: ByteArray) {
         return applyNext()
     }
 
-    /** Applies every group up to [seconds]. A lower value restarts from the first group. */
+    /** Applies every group up to [seconds]. A lower value restarts from the nearest checkpoint. */
     fun advanceTo(seconds: Double) {
         val target = seconds.coerceAtLeast(0.0)
-        if (target < reached) {
-            restoreCheckpoint(target)
-        } else {
-            val previous = checkpoints.floorEntry(target)
-            if (previous != null) {
-                val [_, checkpoint] = previous
-                if (checkpoint.time > reached) restoreCheckpoint(checkpoint.time)
-            }
+        val liveCan = reached <= target
+        val live = positionState?.group
+        val nearest = checkpoints.forTime(target)
+        when {
+            nearest != null && (!liveCan || live == null || nearest.position.group > live) ->
+                restoreCheckpoint(nearest)
+            nearest == null && !liveCan -> restoreCheckpoint(null)
         }
+
         while (true) {
             val group = peek() ?: break
             if (group.time > target) break
@@ -184,14 +185,17 @@ class Simulation(bytes: ByteArray) {
         }
     }
 
-    /** Applies groups up to [group], or until the demo ends. */
-    fun seekGroup(group: Long) {
-        if ((positionState?.group ?: -1L) > group) reset()
-        while (true) {
-            val current = positionState
-            if (current != null && current.group >= group) break
-            if (!step()) break
+    /** Advances from the furthest checkpoint by up to [groups] groups for indexing. */
+    internal fun index(groups: Int): Boolean {
+        val furthest = checkpoints.last()
+        val current = positionState?.group
+        if (furthest != null && (current == null || furthest.position.group > current)) {
+            restoreCheckpoint(furthest)
         }
+
+        repeat(groups) { if (!applyNext()) return peek() == null }
+
+        return peek() == null
     }
 
     fun presentedScene(
@@ -439,7 +443,8 @@ class Simulation(bytes: ByteArray) {
                 break
             }
         }
-        positionState = Position(group.number, networkDecoder.segment, group.time)
+        val position = Position(group.number, networkDecoder.segment, group.time)
+        positionState = position
         stepGaits(group.time)
         effects.step(
             group.time,
@@ -450,7 +455,7 @@ class Simulation(bytes: ByteArray) {
             networkDecoder.modelNames(),
         )
         if (group.time > reached) reached = group.time
-        saveCheckpoint(group.time)
+        saveCheckpoint(position)
     }
 
     private fun stepGaits(time: Double) {
@@ -483,20 +488,16 @@ class Simulation(bytes: ByteArray) {
         gaitTracks = next
     }
 
-    private fun saveCheckpoint(time: Double) {
-        if (checkpoints.containsKey(time)) return
-
-        val previous = checkpoints.floorEntry(time)
-        if (previous != null) {
-            val [_, checkpoint] = previous
-            if (time - checkpoint.time < CHECKPOINT_INTERVAL) return
-        }
-
-        checkpoints[time] = captureCheckpoint(time)
+    private fun saveCheckpoint(position: Position) {
+        if (!checkpoints.due(position)) return
+        checkpoints.insert(captureCheckpoint(position))
     }
 
-    private fun restoreCheckpoint(target: Double) {
-        val [_, checkpoint] = checkpoints.floorEntry(target) ?: return
+    private fun restoreCheckpoint(checkpoint: Checkpoint?) {
+        if (checkpoint == null) {
+            reset()
+            return
+        }
 
         frameReader.restore(checkpoint.frameReader)
         networkDecoder = checkpoint.decoder.copy()
@@ -522,10 +523,28 @@ class Simulation(bytes: ByteArray) {
         next = null
     }
 
-    private fun captureCheckpoint(time: Double): Checkpoint =
-        Checkpoint(
-            time = time,
-            decoder = networkDecoder.copy(),
+    private fun captureCheckpoint(position: Position): Checkpoint {
+        val decoder = networkDecoder.copy()
+        val effectsState = effects.snapshot()
+        val gait = gaitTracks.toMap()
+        val sequences = sequenceChanges.toMap()
+        val cameras = recentCameras.toList()
+        val bytes =
+            checkpointBytes(
+                decoder,
+                effectsState,
+                clientState,
+                cameras,
+                gait,
+                sequences,
+            )
+
+        return Checkpoint(
+            time = position.time,
+            position = position,
+            reach = reached,
+            bytes = bytes,
+            decoder = decoder,
             frameReader = frameReader.state(),
             legacySimOrigin = legacySimOrigin.cpy(),
             playerOrigin = playerOrigin.cpy(),
@@ -535,17 +554,16 @@ class Simulation(bytes: ByteArray) {
             snapshotSequence = snapshotSequence,
             snapshotServerTime = snapshotServerTime,
             snapshotTime = snapshotTime,
-            gaitTracks = gaitTracks.toMap(),
+            gaitTracks = gait,
             lastGaitTime = lastGaitTime,
-            sequenceChanges = sequenceChanges.toMap(),
-            effects = effects.snapshot(),
+            sequenceChanges = sequences,
+            effects = effectsState,
             crowbarSwings = crowbarSwings,
-            recentCameras = recentCameras.toList(),
-            position = positionState,
-            reach = reached,
+            recentCameras = cameras,
             exhausted = exhausted,
             stopped = stoppedState,
         )
+    }
 
     private fun dispatch(
         record: Record,
@@ -1016,36 +1034,6 @@ class Simulation(bytes: ByteArray) {
         sequenceChanges = next
     }
 }
-
-private data class CameraSample(
-    val time: Double,
-    val camera: Camera,
-    val viewEntity: Int,
-)
-
-private data class Checkpoint(
-    val time: Double,
-    val decoder: NetworkDecoder,
-    val frameReader: FrameReader.State,
-    val legacySimOrigin: Vector3,
-    val playerOrigin: Vector3,
-    val legacyViewHeight: Float,
-    val legacyPunchAngle: Vector3,
-    val clientState: ClientState,
-    val snapshotSequence: Long,
-    val snapshotServerTime: Int,
-    val snapshotTime: Double,
-    val gaitTracks: Map<Int, GaitTrack>,
-    val lastGaitTime: Double?,
-    val sequenceChanges: Map<Int, SequenceChange>,
-    val effects: EffectState,
-    val crowbarSwings: Int,
-    val recentCameras: List<CameraSample>,
-    val position: Position?,
-    val reach: Double,
-    val exhausted: Boolean,
-    val stopped: SimulationException?,
-)
 
 /** Last applied group, session number and simulation time. */
 data class Position(val group: Long, val segment: Int, val time: Double)

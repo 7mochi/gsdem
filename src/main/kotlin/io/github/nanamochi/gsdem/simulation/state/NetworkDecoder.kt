@@ -42,6 +42,8 @@ import io.github.nanamochi.gsdem.dem.message.types.UserMessageDef
 import io.github.nanamochi.gsdem.dem.message.types.metaSchema
 import io.github.nanamochi.gsdem.dem.protocol.Protocol
 import io.github.nanamochi.gsdem.dem.protocol.Protocols
+import java.util.Collections
+import java.util.IdentityHashMap
 import java.util.TreeMap
 import kotlin.math.abs
 import kotlinx.io.bytestring.decodeToString
@@ -115,6 +117,53 @@ class NetworkDecoder(private val protocol: Protocol) {
     fun latestSnapshot(): Snapshot? = history.lastOrNull()
 
     internal fun snapshots(): List<Snapshot> = history
+
+    internal fun retainedBytes(): Long {
+        val states = identitySet<EntityState>()
+        val entries = identitySet<Delta.Entry>()
+        val deltas = identitySet<Delta>()
+        var bytes = 256L
+
+        fun addDelta(delta: Delta) {
+            if (!deltas.add(delta)) return
+            bytes += 32L + delta.entries.size * 8L
+            for (entry in delta.entries) {
+                if (entries.add(entry)) bytes += 40L
+            }
+        }
+
+        for (snapshot in history) {
+            bytes += 48L + snapshot.entities.size * 8L
+            for (entity in snapshot.entities) {
+                if (!states.add(entity)) continue
+                bytes += 48L + entity.fields.entries.size * 8L
+                for (entry in entity.fields.entries) {
+                    if (entries.add(entry)) bytes += 40L
+                }
+            }
+        }
+
+        for (entry in clientHistory) {
+            bytes += 48L + entry.weapons.size * 8L
+            addDelta(entry.client)
+            for (weapon in entry.weapons) {
+                if (weapon != null) addDelta(weapon)
+            }
+        }
+
+        bytes +=
+            (schemas.size +
+                eventNames.size +
+                modelPaths.size +
+                decalPaths.size +
+                playerMap.size +
+                baselines.size +
+                instanced.size) * 24L
+        bytes += (chatLines.size + kills.size + events.size) * 48L
+        bytes += userMessages.count { it != null } * 24L
+
+        return bytes
+    }
 
     internal fun modelNames(): Map<Int, String> = modelPaths
 
@@ -834,6 +883,9 @@ private data class ClientEntry(
     val client: Delta,
     val weapons: List<Delta?>,
 )
+
+private fun <T : Any> identitySet(): MutableSet<T> =
+    Collections.newSetFromMap(IdentityHashMap<T, Boolean>())
 
 private fun ByteArray.userinfoString(key: String): String? =
     userinfoValue(key.encodeToByteArray())?.decodeToString()?.takeIf { it.isNotEmpty() }

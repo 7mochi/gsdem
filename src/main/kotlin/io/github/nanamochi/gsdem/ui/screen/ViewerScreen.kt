@@ -39,8 +39,11 @@ import io.github.nanamochi.gsdem.ui.widget.ExportDialog
 import io.github.nanamochi.gsdem.ui.widget.PlaybackControls
 import java.nio.file.Path
 import java.util.Locale
+import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+
+private const val INDEX_SLICE = 1000
 
 /** Renders the demo + HUD */
 internal class ViewerScreen(
@@ -88,10 +91,12 @@ internal class ViewerScreen(
     private var reportedStop = false
     private var exited = false
     private var disposed = false
+    private var indexerThread: Thread? = null
 
     init {
         simulation.hull = renderer.hull
         simulation.advanceTo(0.0)
+        startIndexer()
         val backButton =
             skin.textButton(localization["viewer.back"], "icon", small = true).apply {
                 label.setAlignment(Align.center)
@@ -348,6 +353,7 @@ internal class ViewerScreen(
         if (disposed) return
         disposed = true
 
+        stopIndexer()
         if (Gdx.input.inputProcessor === input) Gdx.input.inputProcessor = null
 
         activeExport?.close()
@@ -357,6 +363,26 @@ internal class ViewerScreen(
         overlayStage.dispose()
         hud.dispose()
         renderer.dispose()
+    }
+
+    private fun startIndexer() {
+        val indexer = simulation.indexer()
+        indexer.hull = renderer.hull
+        indexerThread =
+            thread(name = "gsdem-indexer", isDaemon = true) {
+                try {
+                    while (!Thread.currentThread().isInterrupted) {
+                        if (indexer.index(INDEX_SLICE)) break
+                    }
+                } catch (failure: Throwable) {
+                    Gdx.app?.error("gsdem", "Checkpoint indexer stopped", failure)
+                }
+            }
+    }
+
+    private fun stopIndexer() {
+        indexerThread?.interrupt()
+        indexerThread = null
     }
 
     private fun renderScene(

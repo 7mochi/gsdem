@@ -6,7 +6,6 @@ import io.github.nanamochi.gsdem.dem.protocol.decode.convertDeltaValue
 import kotlin.jvm.JvmInline
 import kotlinx.io.bytestring.ByteString
 import kotlinx.io.bytestring.decodeToString
-import kotlinx.io.bytestring.encodeToByteString
 
 /** Field values of one struct instance by offset. Missing offsets read as zero. */
 data class Delta(val entries: List<Entry> = emptyList()) {
@@ -28,10 +27,10 @@ data class Delta(val entries: List<Entry> = emptyList()) {
      */
     fun applyUpdate(schema: DeltaSchema, update: DeltaUpdate): Delta {
         val sentByIndex = HashMap<Int, RawValue>(update.values.size)
-        for ((index, raw) in update.values) sentByIndex[index] = raw
+        for ([index, raw] in update.values) sentByIndex[index] = raw
 
         val merged = ArrayList<Entry>(schema.fields.size)
-        for ((index, field) in schema.fields.withIndex()) {
+        for ([index, field] in schema.fields.withIndex()) {
             val raw = sentByIndex[index]
             if (raw != null) {
                 merged.add(Entry(field.offset, field, raw))
@@ -184,10 +183,13 @@ data class DeltaSchema(
 ) {
     constructor(name: ByteArray, fields: List<DeltaField>) : this(ByteString(name), fields)
 
+    private val fieldsByName: Map<String, Int> by lazy {
+        fields.withIndex().associate { [index, field] -> field.name.decodeToString() to index }
+    }
+
     fun nameLossy(): String = name.decodeToString()
 
-    fun fieldIndex(name: String): Int? =
-        fields.indexOfFirst { it.name == name.encodeToByteString() }.takeIf { it >= 0 }
+    fun fieldIndex(name: String): Int? = fieldsByName[name]
 }
 
 /** One field of a delta schema. */
