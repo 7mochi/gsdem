@@ -58,6 +58,9 @@ class Hull(
         )
     }
 
+    /** Contents at [point] in the world model. */
+    fun contents(point: Vector3): Int = contentsFrom(world, point)
+
     fun material(
         model: Int,
         start: Vector3,
@@ -99,7 +102,7 @@ class Hull(
         val children: List<Child>,
     )
 
-    private fun contents(
+    private fun contentsFrom(
         start: Child,
         point: Vector3,
     ): Int {
@@ -208,7 +211,7 @@ class Hull(
             return false
         }
 
-        if (contents(children[side xor 1], mid) != SOLID) {
+        if (contentsFrom(children[side xor 1], mid) != SOLID) {
             return traceNode(
                 children[side xor 1],
                 midF,
@@ -228,7 +231,7 @@ class Hull(
             } else {
                 normal.cpy().scl(-1f)
             }
-        while (contents(world, mid) == SOLID) {
+        while (contents(mid) == SOLID) {
             frac -= 0.1f
             if (frac < 0f) {
                 trace.fraction = midF

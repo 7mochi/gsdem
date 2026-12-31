@@ -6,6 +6,7 @@ in vec3 v_light;
 uniform sampler2D u_texture;
 uniform vec4 u_gamma;
 uniform vec4 u_lightParams;
+uniform float u_alpha;
 
 out vec4 fragColor;
 
@@ -35,5 +36,5 @@ void main() {
         discard;
     }
     vec3 light = v_light;
-    fragColor = vec4(min(texGamma(albedo.rgb) * modelLight(light), vec3(1.0)), 1.0);
+    fragColor = vec4(min(texGamma(albedo.rgb) * modelLight(light), vec3(1.0)), u_alpha);
 }

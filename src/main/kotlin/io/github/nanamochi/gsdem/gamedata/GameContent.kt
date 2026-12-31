@@ -1,6 +1,7 @@
 package io.github.nanamochi.gsdem.gamedata
 
 import io.github.nanamochi.gsdem.AssetException
+import io.github.nanamochi.gsdem.gamedata.formats.Spr
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.NoSuchFileException
@@ -22,6 +23,8 @@ data class ContentSource(val label: String, val directory: Path)
 
 /** The game folders searched in order for a file. */
 class GameContent private constructor(val sources: List<ContentSource>) {
+    private val spriteFrameCache = HashMap<String, Int?>()
+
     /** Finds [name] in the first folder that has it, or returns null. */
     fun find(name: String): Path? {
         val parts = name.components()
@@ -50,6 +53,18 @@ class GameContent private constructor(val sources: List<ContentSource>) {
                 )
 
         return read(path)
+    }
+
+    /** Frame count of the sprite at [path], or null when it cannot be read. */
+    fun spriteFrames(path: String): Int? {
+        val key = path.replace('\\', '/').lowercase()
+        synchronized(spriteFrameCache) {
+            if (spriteFrameCache.containsKey(key)) return spriteFrameCache[key]
+
+            return runCatching { Spr(read(key)).frames.size }
+                .getOrNull()
+                .also { spriteFrameCache[key] = it }
+        }
     }
 
     /** Searches [install] for [game] and any folders selected by [options]. */

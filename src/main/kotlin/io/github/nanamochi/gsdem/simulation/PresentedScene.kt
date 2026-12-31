@@ -4,12 +4,13 @@ import com.badlogic.gdx.math.Vector3
 import io.github.nanamochi.gsdem.simulation.state.BeamEffect
 import io.github.nanamochi.gsdem.simulation.state.Camera
 import io.github.nanamochi.gsdem.simulation.state.DecalEffect
+import io.github.nanamochi.gsdem.simulation.state.DotEffect
 import io.github.nanamochi.gsdem.simulation.state.DynamicLight
 import io.github.nanamochi.gsdem.simulation.state.EntityState
 import io.github.nanamochi.gsdem.simulation.state.Gait
+import io.github.nanamochi.gsdem.simulation.state.ModelEffect
 import io.github.nanamochi.gsdem.simulation.state.PlayerInfo
 import io.github.nanamochi.gsdem.simulation.state.SequenceChange
-import io.github.nanamochi.gsdem.simulation.state.ShellEffect
 import io.github.nanamochi.gsdem.simulation.state.SpriteEffect
 import io.github.nanamochi.gsdem.simulation.state.Status
 import io.github.nanamochi.gsdem.simulation.state.StreakEffect
@@ -37,10 +38,11 @@ data class PresentedScene(
     val viewModelAnimation: ViewModelAnimation?,
     val modelNames: Map<Int, String>,
     val sprites: List<SpriteEffect> = emptyList(),
+    val dots: List<DotEffect> = emptyList(),
     val beams: List<BeamEffect> = emptyList(),
     val trails: List<TrailEffect> = emptyList(),
     val streaks: List<StreakEffect> = emptyList(),
-    val shells: List<ShellEffect> = emptyList(),
+    val modelEffects: List<ModelEffect> = emptyList(),
     val lights: List<DynamicLight> = emptyList(),
     val decals: List<DecalEffect> = emptyList(),
     val decalRevision: Long = 0L,

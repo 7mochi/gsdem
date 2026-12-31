@@ -151,6 +151,8 @@ private constructor(
 
     var hull: Hull? = null
 
+    internal var spriteFrames: (String) -> Int? = { null }
+
     private var crowbarSwings = 0
 
     val atEnd: Boolean
@@ -187,7 +189,10 @@ private constructor(
     }
 
     /** Simulation sharing this demo's checkpoints. */
-    internal fun fork(): Simulation = Simulation(bytes, checkpoints)
+    internal fun fork(): Simulation =
+        Simulation(bytes, checkpoints).also { copy ->
+            copy.spriteFrames = spriteFrames
+        }
 
     /** Advances from the furthest checkpoint by up to [groups] groups for indexing. */
     internal fun index(groups: Int): Boolean {
@@ -232,10 +237,11 @@ private constructor(
             viewModelAnimation = clientState.viewModelAnimation,
             modelNames = networkDecoder.modelNames(),
             sprites = effects.sprites,
+            dots = effects.dots,
             beams = effects.beams,
             trails = effects.trails,
             streaks = effects.streaks,
-            shells = effects.shells,
+            modelEffects = effects.modelEffects,
             lights = dynamicLights(clientTime, entities, effects.lights(seconds)),
             decals = effects.decals,
             decalRevision = effects.decalRevision,
@@ -855,6 +861,9 @@ private constructor(
                     networkDecoder.modelNames(),
                     networkDecoder.latestSnapshot()?.entities ?: clientState.entities,
                     networkDecoder.decalNames(),
+                    spriteFrames,
+                    hull,
+                    clientState.camera.origin,
                 )
             is SvcWeaponAnim ->
                 clientState =

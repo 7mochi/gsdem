@@ -96,6 +96,7 @@ internal class ViewerScreen(
     private var indexerThread: Thread? = null
 
     init {
+        simulation.spriteFrames = { path -> content.spriteFrames(path) }
         simulation.hull = renderer.hull
         simulation.advanceTo(0.0)
         startIndexer()

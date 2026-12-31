@@ -16,6 +16,7 @@ import io.github.nanamochi.gsdem.graphics.gl.TextureImage
 import io.github.nanamochi.gsdem.simulation.Hull
 import io.github.nanamochi.gsdem.simulation.PresentedScene
 import io.github.nanamochi.gsdem.simulation.state.BeamEffect
+import io.github.nanamochi.gsdem.simulation.state.DotEffect
 import io.github.nanamochi.gsdem.simulation.state.SpriteEffect
 import io.github.nanamochi.gsdem.simulation.state.StreakEffect
 import io.github.nanamochi.gsdem.simulation.state.TrailEffect
@@ -81,6 +82,7 @@ internal class EffectRenderer(
     ) {
         if (
             scene.sprites.isEmpty() &&
+                scene.dots.isEmpty() &&
                 scene.beams.isEmpty() &&
                 scene.trails.isEmpty() &&
                 scene.streaks.isEmpty() &&
@@ -89,6 +91,7 @@ internal class EffectRenderer(
             return
         }
 
+        val forward = angleForward(eyeAngles)
         val right = angleRight(eyeAngles)
         val up = angleUp(eyeAngles)
         val batches = LinkedHashMap<BatchKey, Batch>()
@@ -96,7 +99,10 @@ internal class EffectRenderer(
             addFlash(batches, flash, right, up)
         }
         for (sprite in scene.sprites) {
-            addSprite(batches, sprite, scene.time, eyeOrigin, right, up)
+            addSprite(batches, sprite, scene.time, eyeOrigin, forward, right, up)
+        }
+        for (dot in scene.dots) {
+            addDot(batches, dot, scene.time, eyeOrigin, right, up, forward)
         }
         for (beam in scene.beams) {
             addBeam(batches, beam, scene.time, eyeOrigin, right, guns)
@@ -183,6 +189,7 @@ internal class EffectRenderer(
         effect: SpriteEffect,
         time: Double,
         eye: Vector3,
+        forward: Vector3,
         right: Vector3,
         up: Vector3,
     ) {
@@ -202,7 +209,6 @@ internal class EffectRenderer(
                 else -> effect.frame.toInt()
             }.coerceIn(0, data.frames.lastIndex)
         val frame = data.frames[frameIndex]
-        val scale = if (effect.scale > 0f) effect.scale else 1f
         val position =
             if (effect.stepped) {
                 Vector3(effect.origin)
@@ -215,6 +221,10 @@ internal class EffectRenderer(
                     )
             }
         if (effect.glow && hiddenGlow(hull, eye, position)) return
+        var scale = if (effect.scale > 0f) effect.scale else 1f
+        if (effect.glow && !effect.steady) {
+            scale *= position.dst(eye) / 200f
+        }
         val left = frame.originX * scale
         val rightX = (frame.originX + frame.width) * scale
 
@@ -233,20 +243,50 @@ internal class EffectRenderer(
             }
 
         val color = floatArrayOf(tint.x, tint.y, tint.z, alpha)
+        val (spriteRight, spriteUp) =
+            spriteAxes(data.orientation, effect, position, eye, forward, right, up)
         val batch =
             batch(batches, frame, effect.additive, repeat = false, depthAlways = effect.glow)
 
         addQuad(
             batch.vertices,
             position,
-            right,
-            up,
+            spriteRight,
+            spriteUp,
             left,
             rightX,
             bottom,
             top,
             color,
         )
+    }
+
+    private fun addDot(
+        batches: MutableMap<BatchKey, Batch>,
+        dot: DotEffect,
+        time: Double,
+        eye: Vector3,
+        right: Vector3,
+        up: Vector3,
+        forward: Vector3,
+    ) {
+        val alpha = dot.alpha(time) ?: return
+        val rgb = paletteColor(dot.color) ?: return
+
+        val depth =
+            (dot.origin.x - eye.x) * forward.x +
+                (dot.origin.y - eye.y) * forward.y +
+                (dot.origin.z - eye.z) * forward.z
+        val size = if (depth < 20f) 1f else 1f + depth * 0.002f
+        val half = size / 2f
+        val color = floatArrayOf(rgb.x, rgb.y, rgb.z, alpha)
+
+        val data = sprite("@dot") ?: return
+        val frame = data.frames.firstOrNull() ?: return
+
+        val batch = batch(batches, frame, additive = false, repeat = false)
+
+        addQuad(batch.vertices, dot.origin, right, up, -half, half, -half, half, color)
     }
 
     private fun addBeam(
@@ -418,12 +458,54 @@ internal class EffectRenderer(
             wrap = if (repeat) Texture.TextureWrap.Repeat else Texture.TextureWrap.ClampToEdge,
         )
 
-    private fun tint(effect: SpriteEffect): Vector3 {
-        val paletteRGB = effect.paletteColor?.let(::paletteColor)
-        val base = paletteRGB ?: effect.color
+    private fun tint(effect: SpriteEffect): Vector3 =
+        effect.paletteColor?.let(::paletteColor) ?: effect.color
 
-        return Vector3(base.x * effect.color.x, base.y * effect.color.y, base.z * effect.color.z)
-    }
+    private fun spriteAxes(
+        orientation: Spr.Orientation,
+        effect: SpriteEffect,
+        position: Vector3,
+        eye: Vector3,
+        forward: Vector3,
+        cameraRight: Vector3,
+        cameraUp: Vector3,
+    ): Pair<Vector3, Vector3> =
+        when (orientation) {
+            Spr.Orientation.Parallel -> cameraRight to cameraUp
+            Spr.Orientation.ParallelUpright -> {
+                val right = Vector3(forward.y, -forward.x, 0f)
+                if (right.len2() > 0f) right.nor()
+                right to Vector3(0f, 0f, 1f)
+            }
+            Spr.Orientation.FacingUpright -> {
+                val to = Vector3(position).sub(eye)
+                val right = Vector3(to.y, -to.x, 0f)
+                if (right.len2() > 0f) right.nor()
+                right to Vector3(0f, 0f, 1f)
+            }
+            Spr.Orientation.Oriented -> {
+                val angles = Vector3(0f, 0f, effect.roll)
+                angleRight(angles) to angleUp(angles)
+            }
+            Spr.Orientation.ParallelOriented -> {
+                val radians = effect.roll * PI.toFloat() / 180f
+                val sr = sin(radians)
+                val cr = cos(radians)
+                val right =
+                    Vector3(
+                        cameraRight.x * cr + cameraUp.x * sr,
+                        cameraRight.y * cr + cameraUp.y * sr,
+                        cameraRight.z * cr + cameraUp.z * sr,
+                    )
+                val up =
+                    Vector3(
+                        -cameraRight.x * sr + cameraUp.x * cr,
+                        -cameraRight.y * sr + cameraUp.y * cr,
+                        -cameraRight.z * sr + cameraUp.z * cr,
+                    )
+                right to up
+            }
+        }
 
     private fun paletteColor(index: Int): Vector3? {
         val bytes = palette ?: return null
@@ -464,6 +546,7 @@ internal class EffectRenderer(
                                     height = frame.height,
                                 )
                             },
+                            sprite.orientation,
                         )
                     }
             }
@@ -642,7 +725,10 @@ private class SpriteFrame(
     val height: Int,
 )
 
-private class SpriteData(val frames: List<SpriteFrame>)
+private class SpriteData(
+    val frames: List<SpriteFrame>,
+    val orientation: Spr.Orientation = Spr.Orientation.Parallel,
+)
 
 internal data class RenderFlash(
     val sprite: String,
@@ -660,6 +746,14 @@ private data class BatchKey(
 
 private class Batch(val texture: Texture) {
     val vertices = ArrayList<Float>()
+}
+
+private fun angleForward(angles: Vector3): Vector3 {
+    val pitch = angles.x * PI.toFloat() / 180f
+    val yaw = angles.y * PI.toFloat() / 180f
+    val cp = cos(pitch)
+
+    return Vector3(cp * cos(yaw), cp * sin(yaw), -sin(pitch))
 }
 
 private fun angleRight(angles: Vector3): Vector3 {

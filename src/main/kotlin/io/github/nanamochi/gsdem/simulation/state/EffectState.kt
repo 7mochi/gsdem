@@ -5,10 +5,12 @@ import com.badlogic.gdx.math.Vector3
 /** Effect state kept by the simulation. */
 internal class EffectState {
     val sprites = ArrayList<SpriteEffect>()
+    val dots = ArrayList<DotEffect>()
+    val sparkShowers = ArrayList<SparkShowerEffect>()
     val beams = ArrayList<BeamEffect>()
     val trails = ArrayList<TrailEffect>()
     val streaks = ArrayList<StreakEffect>()
-    val shells = ArrayList<ShellEffect>()
+    val modelEffects = ArrayList<ModelEffect>()
     val decals = ArrayList<DecalEffect>()
     val lights = ArrayList<TimedLight>()
     val tracerCounts = HashMap<Int, Int>()
@@ -22,10 +24,12 @@ internal class EffectState {
     fun copy(): EffectState =
         EffectState().also { copy ->
             copy.sprites.addAll(sprites)
+            copy.dots.addAll(dots)
+            copy.sparkShowers.addAll(sparkShowers)
             copy.beams.addAll(beams)
             copy.trails.addAll(trails.map { it.copy() })
             copy.streaks.addAll(streaks)
-            copy.shells.addAll(shells)
+            copy.modelEffects.addAll(modelEffects)
             copy.tracerCounts.putAll(tracerCounts)
             copy.decals.addAll(decals)
             copy.lights.addAll(lights)
@@ -40,10 +44,12 @@ internal class EffectState {
     fun retainedBytes(): Long {
         val lists =
             sprites.size +
+                dots.size +
+                sparkShowers.size +
                 beams.size +
                 trails.size +
                 streaks.size +
-                shells.size +
+                modelEffects.size +
                 decals.size +
                 lights.size
         var bytes = 256L + lists * 8L + tracerCounts.size * 48L
@@ -62,10 +68,12 @@ internal class EffectState {
 
     fun clearMap() {
         sprites.clear()
+        dots.clear()
+        sparkShowers.clear()
         beams.clear()
         trails.clear()
         streaks.clear()
-        shells.clear()
+        modelEffects.clear()
         decals.clear()
         lights.clear()
         decalRevision++
@@ -97,9 +105,50 @@ data class SpriteEffect(
     val glow: Boolean = false,
     val collides: Boolean = false,
     val stepped: Boolean = false,
+    val roll: Float = 0f,
+    val steady: Boolean = false,
 ) {
     fun expired(time: Double): Boolean = born + life + fadeDuration < time
 }
+
+/** How a particle dot moves. */
+enum class DotMotion {
+    Gravity,
+    SlowGravity,
+    Explode,
+    Explode2,
+    Flicker,
+}
+
+/** A particle dot drawn in its palette color. */
+data class DotEffect(
+    val origin: Vector3,
+    val color: Int,
+    val velocity: Vector3,
+    val motion: DotMotion,
+    val ramp: Float,
+    val die: Double,
+    val hidden: Boolean,
+    val randomState: Long,
+) {
+    fun alpha(time: Double): Float? {
+        if (hidden) return null
+        val alpha = (((die - time) * 16.0).coerceAtMost(1.0)).toFloat()
+
+        return alpha.takeIf { it > 0f }
+    }
+}
+
+/** A spark shower that throws a glint and sparks every tenth of a second. */
+data class SparkShowerEffect(
+    val origin: Vector3,
+    val velocity: Vector3,
+    val die: Double,
+    val remaining: Float,
+    val nextGlint: Double,
+    val collides: Boolean = true,
+    val slowGravity: Boolean = true,
+)
 
 /** A temporary sprite stretched between two points. */
 data class BeamEffect(
@@ -162,8 +211,8 @@ data class StreakEffect(
     fun expired(time: Double): Boolean = die < time
 }
 
-/** A thrown shell model. */
-data class ShellEffect(
+/** A thrown studio model with bounce, rotation and optional fade. */
+data class ModelEffect(
     val model: String,
     val origin: Vector3,
     val velocity: Vector3,
@@ -171,10 +220,17 @@ data class ShellEffect(
     val spin: Vector3,
     val born: Double,
     val life: Double,
-    val stopped: Boolean = false,
-) {
-    fun expired(time: Double): Boolean = born + life < time
-}
+    val body: Int = 0,
+    val collides: Boolean = true,
+    val gravity: Boolean = true,
+    val slowGravity: Boolean = false,
+    val rotates: Boolean = true,
+    val fades: Boolean = false,
+    val fadeSpeed: Float = 0.5f,
+    val amount: Float = 1f,
+    val baseAmount: Float = 1f,
+    val bounceFactor: Float = 1f,
+)
 
 /** A decal on a map face or brush model. */
 data class DecalEffect(

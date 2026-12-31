@@ -34,6 +34,7 @@ internal class ModelRenderer(
     private val uniformTexture: Int
     private val uniformGamma: Int
     private val uniformLightParams: Int
+    private val uniformAlpha: Int
     private val textures = TextureCache()
     private val modelCache = HashMap<String, Model?>()
     private val modelTextures = HashMap<String, List<Texture>>()
@@ -54,6 +55,7 @@ internal class ModelRenderer(
         uniformTexture = shaderProgram.fetchUniformLocation("u_texture", false)
         uniformGamma = shaderProgram.fetchUniformLocation("u_gamma", false)
         uniformLightParams = shaderProgram.fetchUniformLocation("u_lightParams", false)
+        uniformAlpha = shaderProgram.fetchUniformLocation("u_alpha", false)
     }
 
     fun render(
@@ -219,6 +221,7 @@ internal class ModelRenderer(
                 shaderProgram.setUniform4fv(uniformLightParams, gamma, 4, 4)
                 boundShader = true
             }
+            shaderProgram.setUniformf(uniformAlpha, request.alpha)
 
             val rawLight = lightTree?.at(request.origin, lightStyles)
             val light =
@@ -240,10 +243,13 @@ internal class ModelRenderer(
                 if (additive) {
                     Gdx.gl.glEnable(GL20.GL_BLEND)
                     Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE)
+                } else if (request.alpha < 1f) {
+                    Gdx.gl.glEnable(GL20.GL_BLEND)
+                    Gdx.gl.glBlendFunc(GL20.GL_SRC_ALPHA, GL20.GL_ONE_MINUS_SRC_ALPHA)
                 }
                 variant.textures.getOrNull(texture)?.bind(0)
                 variant.mesh.render(first, count)
-                if (additive) Gdx.gl.glDisable(GL20.GL_BLEND)
+                if (additive || request.alpha < 1f) Gdx.gl.glDisable(GL20.GL_BLEND)
             }
 
             variant.mesh.unbind()
@@ -434,22 +440,24 @@ internal class ModelRenderer(
             )
         }
 
-        for ((val model, val origin, val angles) in scene.shells) {
+        for (effect in scene.modelEffects) {
+            if (effect.amount <= 0f) continue
             result.add(
                 RenderModel(
-                    path = model,
+                    path = effect.model,
                     sequence = 0,
                     frame = 0f,
                     elapsed = 0f,
-                    framerate = 1f,
-                    body = 0,
+                    framerate = 0f,
+                    body = effect.body,
                     skin = 0,
-                    origin = origin,
-                    angles = angles,
+                    origin = effect.origin,
+                    angles = effect.angles,
                     controllers = List(4) { 127f },
                     blending = List(2) { 0f },
                     holder = 0,
                     events = false,
+                    alpha = effect.amount,
                 ),
             )
         }
@@ -722,6 +730,7 @@ private data class RenderModel(
     val startedAt: Double? = null,
     val animTime: Float = 0f,
     val events: Boolean = true,
+    val alpha: Float = 1f,
 )
 
 private data class AnimationState(

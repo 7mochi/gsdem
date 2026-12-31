@@ -89,10 +89,11 @@ internal class Previews(
                 players = presented.players.toList(),
                 modelNames = presented.modelNames.toMap(),
                 sprites = presented.sprites.toList(),
+                dots = presented.dots.toList(),
                 beams = presented.beams.toList(),
                 trails = presented.trails.map { it.copy() },
                 streaks = presented.streaks.toList(),
-                shells = presented.shells.toList(),
+                modelEffects = presented.modelEffects.toList(),
                 lights = presented.lights.toList(),
                 decals = presented.decals.toList(),
             )
