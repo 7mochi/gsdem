@@ -17,6 +17,7 @@ import io.github.nanamochi.gsdem.graphics.gl.TextureCache
 import io.github.nanamochi.gsdem.graphics.light.LightTree
 import io.github.nanamochi.gsdem.simulation.PresentedScene
 import io.github.nanamochi.gsdem.simulation.state.DynamicLight
+import kotlin.math.floor
 import kotlin.random.Random
 
 /** Draws studio models with CPU skinning. */
@@ -218,10 +219,19 @@ internal class ModelRenderer(
                 boundShader = true
             }
 
+            val rawLight = lightTree?.at(request.origin, lightStyles)
             val light =
-                lightTree?.at(request.origin, lightStyles)?.let { color ->
-                    modelLight(litBy(color, request.origin, lights))
-                } ?: ModelLight(128f, 64f, Vector3(1f, 1f, 1f))
+                modelLight(
+                    color =
+                        when {
+                            rawLight != null -> rawLight
+                            lightTree == null -> Vector3(255f, 255f, 255f)
+                            else -> Vector3.Zero
+                        },
+                    point = request.origin,
+                    lights = lights,
+                    modelFlags = model.mdl.flags,
+                )
             variant.mesh.updateVertices(variant.skin(bones, light, eyeOrigin, eyeRight))
             variant.mesh.bind()
 
@@ -479,40 +489,53 @@ internal class ModelRenderer(
         return result
     }
 
-    private fun litBy(
+    private fun modelLight(
         color: Vector3,
         point: Vector3,
         lights: List<DynamicLight>,
-    ): Vector3 {
-        var red = color.x
-        var green = color.y
-        var blue = color.z
+        modelFlags: Int,
+    ): ModelLight {
+        val finalLight =
+            Vector3(
+                floor(color.x).coerceIn(0f, 255f),
+                floor(color.y).coerceIn(0f, 255f),
+                floor(color.z).coerceIn(0f, 255f),
+            )
+        var total = maxOf(finalLight.x, finalLight.y, finalLight.z)
+        if (total == 0f) total = 1f
+
+        val lightDir = Vector3(0f, 0f, -total)
         for (light in lights) {
-            val left = light.radius - point.dst(light.origin)
-            if (left > 0f) {
-                red += left * light.color.x / 255f
-                green += left * light.color.y / 255f
-                blue += left * light.color.z / 255f
+            val distance = Vector3(point).sub(light.origin)
+            val radius = distance.len()
+            val add = light.radius - radius
+            if (add <= 0f) continue
+
+            total += add
+            if (radius > 1f) {
+                distance.scl(add / radius)
+            } else {
+                distance.scl(add)
             }
+            lightDir.add(distance)
+            finalLight.x += light.color.x * (add / 256f)
+            finalLight.y += light.color.y * (add / 256f)
+            finalLight.z += light.color.z * (add / 256f)
         }
 
-        return Vector3(red, green, blue)
-    }
+        val scale = if ((modelFlags and STUDIO_AMBIENT_LIGHT) != 0) 0.6f else DIRECT_LIGHT
+        lightDir.scl(scale)
 
-    private fun modelLight(color: Vector3): ModelLight {
-        val brightest = maxOf(color.x, color.y, color.z)
-        if (brightest <= 0f) return ModelLight(0f, 0f, Vector3(1f, 1f, 1f))
+        var shade = lightDir.len().toInt().toFloat()
+        var ambient = (total - shade).toInt().toFloat()
+        if (ambient > 128f) ambient = 128f
+        if (ambient + shade > 255f) shade = 255f - ambient
 
-        return ModelLight(
-            ambient = brightest.coerceAtMost(128f),
-            shade = brightest.coerceAtMost(192f),
-            color =
-                Vector3(
-                    color.x / brightest,
-                    color.y / brightest,
-                    color.z / brightest,
-                ),
-        )
+        val brightest = maxOf(finalLight.x, finalLight.y, finalLight.z)
+        val lightColor = if (brightest > 0f) finalLight.scl(1f / brightest) else Vector3(1f, 1f, 1f)
+        val direction = if (lightDir.len2() > 0f) lightDir.nor() else Vector3(0f, 0f, -1f)
+
+        return ModelLight(ambient, shade, lightColor, direction)
     }
 
     private fun load(path: String): Model? {
@@ -591,15 +614,20 @@ internal class ModelRenderer(
     }
 }
 
+private const val DIRECT_LIGHT = 0.9f
+private const val STUDIO_AMBIENT_LIGHT = 1 shl 8
+private const val SHADE_LAMBERT = 1.4953241f
+
 private data class ModelLight(
     val ambient: Float,
     val shade: Float,
     val color: Vector3,
+    val direction: Vector3,
 ) {
     /** A vertex's light, shaded by [normal]. */
     fun vertex(normal: Vector3): Vector3 {
-        val facing = (-normal.z).coerceAtMost(1f)
-        val softened = (facing + 0.5f) / 1.5f
+        val lightcos = normal.dot(direction).coerceAtMost(1f)
+        val softened = (lightcos + (SHADE_LAMBERT - 1f)) / SHADE_LAMBERT
         var illum = ambient + shade
         if (softened > 0f) illum -= shade * softened
         val level = illum.coerceIn(0f, 255f) / 255f
