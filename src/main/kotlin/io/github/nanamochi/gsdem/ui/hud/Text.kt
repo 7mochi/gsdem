@@ -106,9 +106,12 @@ internal fun PlayerInfo?.nameAndTeam(): Pair<String?, String?> {
     return name to team
 }
 
-internal fun Float.isFresh(serverTime: Float, seconds: Float): Boolean {
-    if (serverTime <= 0f) return true
+internal fun Float.isFresh(
+    now: Float,
+    seconds: Float,
+): Boolean {
+    if (now <= 0f) return true
 
-    val age = serverTime - this
+    val age = now - this
     return age >= -0.05f && age <= seconds
 }

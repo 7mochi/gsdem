@@ -16,6 +16,7 @@ import io.github.nanamochi.gsdem.simulation.state.*
 import io.github.nanamochi.gsdem.ui.hud.widget.Chat
 import io.github.nanamochi.gsdem.ui.hud.widget.KillFeed
 import io.github.nanamochi.gsdem.ui.hud.widget.StatusDisplay
+import io.github.nanamochi.gsdem.ui.hud.widget.TextMessageDisplay
 import io.github.nanamochi.gsdem.ui.i18n.Localization
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -33,14 +34,19 @@ internal class Hud(
 ) : Disposable {
     private val sprites = Sprites(content)
     private val generator = FreeTypeFontGenerator(Gdx.files.internal("ui/DejaVuSans.ttf"))
+    private val boldGenerator =
+        FreeTypeFontGenerator(Gdx.files.internal("ui/LiberationSans-Bold.ttf"))
     private var hudFontSize = 32
     private var font: BitmapFont = generator.createHudFont(hudFontSize)
+    private var boldFont: BitmapFont = boldGenerator.createHudFont(hudFontSize)
     private val white = whiteTexture()
     private val statusDisplay = StatusDisplay(sprites, white, scaleFactor)
     private val chat = Chat(profile.colorTags, scaleFactor)
     private val killFeed = KillFeed(sprites, profile.colorTags, scaleFactor)
     private val scoreboard = profile.createScoreboard(white, localization, scaleFactor)
     private val miniScoreboard = profile.createMiniScoreboard(white, scaleFactor)
+    private val agHudDisplay = profile.createAgHudDisplay(sprites, scaleFactor)
+    private val textMessageDisplay = TextMessageDisplay(scaleFactor)
     private val statusBatch =
         SpriteBatch().apply { setBlendFunction(GL20.GL_SRC_ALPHA, GL20.GL_ONE) }
     private val miniBatch = miniScoreboard?.let {
@@ -58,9 +64,11 @@ internal class Hud(
         textStage.addActor(chat)
         textStage.addActor(killFeed)
         textStage.addActor(scoreboard)
+        agHudDisplay?.let { actor -> textStage.addActor(actor) }
+        textStage.addActor(textMessageDisplay)
     }
 
-    fun render(delta: Float, state: ClientState, serverTime: Float) {
+    fun render(delta: Float, state: ClientState, hudTime: Float) {
         (
             val camera,
             val statusState = status,
@@ -74,10 +82,12 @@ internal class Hud(
         if (!resized) resize(Gdx.graphics.width, Gdx.graphics.height)
 
         statusDisplay.update(delta, statusState, fov)
-        chat.update(chatMessages, serverTime)
-        killFeed.update(kills, serverTime)
+        chat.update(chatMessages, hudTime)
+        killFeed.update(kills, hudTime)
         scoreboard.update(scoreboardState)
         miniScoreboard?.update(scoreRows)
+        agHudDisplay?.update(state.agHud, hudTime)
+        textMessageDisplay.update(state.textMessages, hudTime)
 
         statusStage.act(delta)
         statusStage.draw()
@@ -97,8 +107,11 @@ internal class Hud(
         val desiredFont = max(1, (HUD_TEXT_SIZE * fontScale).roundToInt())
         if (desiredFont != hudFontSize) {
             val next = generator.createHudFont(desiredFont)
+            val nextBold = boldGenerator.createHudFont(desiredFont)
             font.dispose()
+            boldFont.dispose()
             font = next
+            boldFont = nextBold
             hudFontSize = desiredFont
         }
 
@@ -110,6 +123,8 @@ internal class Hud(
         killFeed.invalidate(font)
         scoreboard.invalidate(font)
         miniScoreboard?.invalidate(font)
+        agHudDisplay?.invalidate(boldFont)
+        textMessageDisplay.invalidate(boldFont)
 
         resized = true
     }
@@ -126,7 +141,9 @@ internal class Hud(
         white.dispose()
         sprites.dispose()
         font.dispose()
+        boldFont.dispose()
         generator.dispose()
+        boldGenerator.dispose()
     }
 
     private fun FreeTypeFontGenerator.createHudFont(size: Int): BitmapFont {

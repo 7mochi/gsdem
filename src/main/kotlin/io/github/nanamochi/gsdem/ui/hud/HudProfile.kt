@@ -5,6 +5,7 @@ import io.github.nanamochi.gsdem.dem.demo.types.Header
 import io.github.nanamochi.gsdem.ui.hud.scoreboard.MiniScoreboard
 import io.github.nanamochi.gsdem.ui.hud.scoreboard.Scoreboard
 import io.github.nanamochi.gsdem.ui.hud.scoreboard.ScoreboardStyle
+import io.github.nanamochi.gsdem.ui.hud.widget.AgHudDisplay
 import io.github.nanamochi.gsdem.ui.i18n.Localization
 
 internal abstract class HudProfile(val scoreboardStyle: ScoreboardStyle) {
@@ -20,6 +21,11 @@ internal abstract class HudProfile(val scoreboardStyle: ScoreboardStyle) {
         white: Texture,
         scaleFactor: Float = 1f,
     ): MiniScoreboard? = null
+
+    open fun createAgHudDisplay(
+        sprites: Sprites,
+        scaleFactor: Float = 1f,
+    ): AgHudDisplay? = null
 
     companion object {
         fun from(
@@ -52,6 +58,11 @@ internal class AgProfile(scoreboardStyle: ScoreboardStyle) : HlProfile(scoreboar
         white: Texture,
         scaleFactor: Float,
     ): MiniScoreboard = MiniScoreboard(white, scaleFactor)
+
+    override fun createAgHudDisplay(
+        sprites: Sprites,
+        scaleFactor: Float,
+    ): AgHudDisplay = AgHudDisplay(sprites, colorTags, scaleFactor)
 }
 
 internal class DefaultProfile(scoreboardStyle: ScoreboardStyle) : HudProfile(scoreboardStyle)

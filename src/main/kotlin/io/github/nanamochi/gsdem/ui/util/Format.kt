@@ -60,11 +60,22 @@ internal object Format {
     fun dateTime(value: LocalDateTime): String = value.format(DATE_TIME)
 
     fun colorHex(color: Color): String =
-        String.format(
-            Locale.ROOT,
-            "%02x%02x%02x",
+        colorHex(
             (color.r * 255f).roundToInt().coerceIn(0, 255),
             (color.g * 255f).roundToInt().coerceIn(0, 255),
             (color.b * 255f).roundToInt().coerceIn(0, 255),
+        )
+
+    fun colorHex(
+        red: Int,
+        green: Int,
+        blue: Int,
+    ): String =
+        String.format(
+            Locale.ROOT,
+            "%02x%02x%02x",
+            red.coerceIn(0, 255),
+            green.coerceIn(0, 255),
+            blue.coerceIn(0, 255),
         )
 }

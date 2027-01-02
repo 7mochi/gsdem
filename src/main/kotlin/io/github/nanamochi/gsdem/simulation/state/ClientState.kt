@@ -26,6 +26,8 @@ data class ClientState(
     val events: List<GameEvent>,
     val scoreRows: List<ScoreRow>,
     val scoreboard: ScoreboardState,
+    val textMessages: TextMessages,
+    val agHud: AgHud,
     val viewModelAnimation: ViewModelAnimation? = null,
 )
 

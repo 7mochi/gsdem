@@ -56,9 +56,9 @@ internal class Chat(
 
     fun update(
         messages: List<ChatMessage>,
-        serverTime: Float,
+        hudTime: Float,
     ) {
-        val shown = messages.filter { it.time.isFresh(serverTime, 5f) }.takeLast(7)
+        val shown = messages.filter { it.time.isFresh(hudTime, 5f) }.takeLast(7)
         if (shown == lastChat) return
         lastChat = shown
         val labelFont = font ?: return

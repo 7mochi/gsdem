@@ -410,7 +410,7 @@ internal class ViewerScreen(
             styles = state.lightStyles,
             time = presented.clientTime,
         )
-        hud.render(delta, state.copy(camera = camera), simulation.serverTime)
+        hud.render(delta, state.copy(camera = camera), time.toFloat())
     }
 
     private fun renderPreviewFrame(

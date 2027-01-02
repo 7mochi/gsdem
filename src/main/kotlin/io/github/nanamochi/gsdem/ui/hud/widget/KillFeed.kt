@@ -63,9 +63,9 @@ internal class KillFeed(
 
     fun update(
         kills: List<KillNotice>,
-        serverTime: Float,
+        hudTime: Float,
     ) {
-        val shown = kills.filter { it.time.isFresh(serverTime, 6f) }.takeLast(4)
+        val shown = kills.filter { it.time.isFresh(hudTime, 6f) }.takeLast(4)
         if (shown == lastKills) return
         lastKills = shown
         val labelFont = font ?: return

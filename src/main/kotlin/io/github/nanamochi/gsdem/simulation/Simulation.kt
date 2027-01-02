@@ -18,6 +18,7 @@ import io.github.nanamochi.gsdem.dem.message.SvcTempEntity
 import io.github.nanamochi.gsdem.dem.message.SvcWeaponAnim
 import io.github.nanamochi.gsdem.dem.message.types.ParsedMessage
 import io.github.nanamochi.gsdem.dem.protocol.Protocols
+import io.github.nanamochi.gsdem.simulation.state.AgHud
 import io.github.nanamochi.gsdem.simulation.state.Camera
 import io.github.nanamochi.gsdem.simulation.state.ClientState
 import io.github.nanamochi.gsdem.simulation.state.DynamicLight
@@ -32,6 +33,7 @@ import io.github.nanamochi.gsdem.simulation.state.ScoreboardState
 import io.github.nanamochi.gsdem.simulation.state.SequenceChange
 import io.github.nanamochi.gsdem.simulation.state.Snapshot
 import io.github.nanamochi.gsdem.simulation.state.Status
+import io.github.nanamochi.gsdem.simulation.state.TextMessages
 import io.github.nanamochi.gsdem.simulation.state.ViewModelAnimation
 import java.nio.file.Files
 import java.nio.file.Path
@@ -395,6 +397,8 @@ private constructor(
             events = emptyList(),
             scoreRows = emptyList(),
             scoreboard = ScoreboardState(),
+            textMessages = TextMessages(),
+            agHud = AgHud(),
         )
 
     private fun reset() {
@@ -586,8 +590,9 @@ private constructor(
                 networkDecoder.networkFrame(
                     body.sequence[0].toLong() and 0xFFFF_FFFFL,
                     body.message.toByteArray(),
-                    record.location.ordinal,
-                    ::onMessage,
+                    ordinal = record.location.ordinal,
+                    time = messageTime.toFloat(),
+                    onMessage = ::onMessage,
                 )
                 refreshState()
                 val origin = body.viewOrg()
@@ -608,8 +613,9 @@ private constructor(
                 val previousEvents = clientState.events
                 networkDecoder.legacyNetworkFrame(
                     body.message.toByteArray(),
-                    record.location.ordinal,
-                    ::onMessage,
+                    ordinal = record.location.ordinal,
+                    time = messageTime.toFloat(),
+                    onMessage = ::onMessage,
                 )
                 refreshState()
                 legacySimOrigin = body.viewOrigin.cpy()
@@ -990,6 +996,8 @@ private constructor(
         val events = networkDecoder.gameEvents
         val scoreRows: List<ScoreRow> = networkDecoder.scoreRows
         val scoreboard = networkDecoder.scoreboard
+        val textMessages = networkDecoder.textMessages
+        val agHud = networkDecoder.agHud
         if (
             entities !== clientState.entities ||
                 players != clientState.players ||
@@ -998,7 +1006,9 @@ private constructor(
                 kills != clientState.kills ||
                 events != clientState.events ||
                 scoreRows != clientState.scoreRows ||
-                scoreboard != clientState.scoreboard
+                scoreboard != clientState.scoreboard ||
+                textMessages != clientState.textMessages ||
+                agHud != clientState.agHud
         ) {
             clientState =
                 clientState.copy(
@@ -1010,6 +1020,8 @@ private constructor(
                     events = events,
                     scoreRows = scoreRows,
                     scoreboard = scoreboard,
+                    textMessages = textMessages,
+                    agHud = agHud,
                 )
         }
     }
