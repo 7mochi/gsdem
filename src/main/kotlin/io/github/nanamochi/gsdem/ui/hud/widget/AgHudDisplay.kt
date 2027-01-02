@@ -60,7 +60,7 @@ internal class AgHudDisplay(
             min(
                 stage.viewport.worldWidth / HUD_SCREEN_WIDTH,
                 stage.viewport.worldHeight / HUD_SCREEN_HEIGHT,
-            )
+            ) * scaleFactor
 
     private val fontScaleRatio: Float
         get() = hudScale / (baseScale * max(1f, scaleFactor))

@@ -39,7 +39,7 @@ internal class MiniScoreboard(
             min(
                 stage.viewport.worldWidth / HUD_SCREEN_WIDTH,
                 stage.viewport.worldHeight / HUD_SCREEN_HEIGHT,
-            )
+            ) * scaleFactor
 
     private val fontScaleRatio: Float
         get() = hudScale / (stage.viewport.worldHeight / HUD_SCREEN_HEIGHT * max(1f, scaleFactor))
