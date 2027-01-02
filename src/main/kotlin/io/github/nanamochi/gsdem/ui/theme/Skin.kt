@@ -43,6 +43,7 @@ fun createSkin(palette: Palette): Skin {
     flat(skin, "alternate-row", color(0x000000, 0x22 / 255f))
     flat(skin, "divider", palette.bevelDark)
     flat(skin, "control-bar", palette.background.cpy().apply { a = 0.4f })
+    flat(skin, "transparent", Color(0f, 0f, 0f, 0f))
 
     bevel(
         skin,
@@ -243,6 +244,22 @@ fun createSkin(palette: Palette): Skin {
             backgroundOver = padded(skin, "bevel-hover-up")
             backgroundOpen = padded(skin, "bevel-surface-down")
             backgroundDisabled = padded(skin, "bevel-background-down")
+            scrollStyle = selectScroll
+            listStyle = skin.get("default", Scene2dList.ListStyle::class.java)
+        },
+    )
+    val controlSelectBackground = padded(skin, "transparent")
+    skin.add(
+        "control",
+        SelectBox.SelectBoxStyle().apply {
+            font = bodyFont
+            fontColor = palette.text
+            overFontColor = palette.accent
+            disabledFontColor = palette.faint
+            background = controlSelectBackground
+            backgroundOver = controlSelectBackground
+            backgroundOpen = controlSelectBackground
+            backgroundDisabled = controlSelectBackground
             scrollStyle = selectScroll
             listStyle = skin.get("default", Scene2dList.ListStyle::class.java)
         },

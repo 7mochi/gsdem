@@ -46,4 +46,6 @@ data class PresentedScene(
     val lights: List<DynamicLight> = emptyList(),
     val decals: List<DecalEffect> = emptyList(),
     val decalRevision: Long = 0L,
+    val povEntity: Int? = null,
+    val viewModelPath: String? = null,
 )

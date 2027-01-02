@@ -113,6 +113,9 @@ class NetworkDecoder(private val protocol: Protocol) {
     val players: List<PlayerInfo>
         get() = playerMap.values.toList()
 
+    val spectatorEntities: Set<Int>
+        get() = scores.spectatorEntities()
+
     val chat: List<ChatMessage>
         get() = chatLines.toList()
 

@@ -40,9 +40,10 @@ internal class Previews(
     fun ask(
         number: Long,
         time: Double,
+        followedEntity: Int? = null,
     ) {
         newest.set(number)
-        asks.offer(PreviewAsk(number, time))
+        asks.offer(PreviewAsk(number, time, followedEntity))
     }
 
     fun poll(): PreviewAnswer? = answers.poll()
@@ -70,12 +71,15 @@ internal class Previews(
             val wanted = ask.number
             playback.advanceTo(ask.time) { closing || newest.get() != wanted }
             if (closing || newest.get() != wanted || playback.stopped != null) continue
-            answers.offer(PreviewAnswer(wanted, snapshot(ask.time)))
+            answers.offer(PreviewAnswer(wanted, snapshot(ask.time, ask.followedEntity)))
         }
     }
 
-    private fun snapshot(time: Double): PreviewFrame {
-        val presented = playback.presentedScene(time)
+    private fun snapshot(
+        time: Double,
+        followedEntity: Int?,
+    ): PreviewFrame {
+        val presented = playback.presentedScene(time, followedEntity = followedEntity)
         val camera = presented.camera
         val scene =
             presented.copy(
@@ -110,4 +114,8 @@ internal data class PreviewFrame(
 
 internal data class PreviewAnswer(val number: Long, val frame: PreviewFrame)
 
-private data class PreviewAsk(val number: Long, val time: Double)
+private data class PreviewAsk(
+    val number: Long,
+    val time: Double,
+    val followedEntity: Int?,
+)

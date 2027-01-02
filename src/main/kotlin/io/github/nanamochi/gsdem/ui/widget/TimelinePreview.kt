@@ -33,6 +33,7 @@ internal class TimelinePreview(
     skin: Skin,
     private val duration: Double,
     private val renderFrame: (PresentedScene, Map<Int, ByteArray>, Int, Int) -> Unit,
+    private val selectedPov: () -> Int?,
 ) : Table(skin), Disposable {
     private val image = Image()
     private val timeLabel = Label("", skin, "control").apply { setAlignment(Align.center) }
@@ -40,6 +41,7 @@ internal class TimelinePreview(
     private var previews: Previews? = null
     private var frame: PreviewFrame? = null
     private var hoverTime: Double? = null
+    private var hoverPov: Int? = null
     private var nextAsk = 0L
     private var requested = 0L
     private var anchorX = 0f
@@ -82,13 +84,15 @@ internal class TimelinePreview(
         trackLeft: Float,
         trackRight: Float,
     ) {
-        val changed = hoverTime != time
+        val pov = selectedPov()
+        val changed = hoverTime != time || hoverPov != pov
         if (hoverTime == null) {
             frame = null
             image.isVisible = false
         }
 
         hoverTime = time
+        hoverPov = pov
         this.anchorX = anchorX
         this.anchorY = anchorY
         this.trackLeft = trackLeft
@@ -97,7 +101,7 @@ internal class TimelinePreview(
         if (changed) {
             val number = ++nextAsk
             requested = number
-            previews?.ask(number, time)
+            previews?.ask(number, time, pov)
         }
 
         timeLabel.setText(Format.time(time, decimals = 3, useHours = duration > 3600.0))
@@ -107,6 +111,7 @@ internal class TimelinePreview(
 
     fun leave() {
         hoverTime = null
+        hoverPov = null
         frame = null
         image.isVisible = false
         isVisible = false

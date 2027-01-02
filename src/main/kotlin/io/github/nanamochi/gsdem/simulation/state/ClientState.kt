@@ -20,6 +20,7 @@ data class ClientState(
     val lightStyles: Map<Int, ByteArray>,
     val entities: List<EntityState>,
     val players: List<PlayerInfo>,
+    val spectatorEntities: Set<Int>,
     val status: Status,
     val chat: List<ChatMessage>,
     val kills: List<KillNotice>,

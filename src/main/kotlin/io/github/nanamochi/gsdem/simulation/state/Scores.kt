@@ -52,6 +52,8 @@ internal class Scores {
         if (spectating) spectators.add(entity) else spectators.remove(entity)
     }
 
+    fun spectatorEntities(): Set<Int> = spectators.toSet()
+
     fun setTeamPlay(value: Boolean) {
         teamPlay = value
     }

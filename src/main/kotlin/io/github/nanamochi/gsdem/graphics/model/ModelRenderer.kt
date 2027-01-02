@@ -463,9 +463,14 @@ internal class ModelRenderer(
         }
 
         val viewModelPath =
-            scene.modelNames[scene.status.viewModel]?.replace('\\', '/')?.takeIf {
-                it.endsWith(".mdl") && scene.status.health > 0
-            }
+            scene.viewModelPath
+                ?: if (scene.povEntity == null) {
+                    scene.modelNames[scene.status.viewModel]?.replace('\\', '/')?.takeIf {
+                        it.endsWith(".mdl") && scene.status.health > 0
+                    }
+                } else {
+                    null
+                }
 
         if (viewModelPath != null) {
             val animation = scene.viewModelAnimation

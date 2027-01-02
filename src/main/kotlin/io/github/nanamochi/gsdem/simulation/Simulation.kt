@@ -51,6 +51,9 @@ private const val EF_MUZZLEFLASH = 2
 private const val EF_BRIGHTLIGHT = 4
 private const val EF_DIMLIGHT = 8
 private const val EF_LIGHT = 64
+private const val EF_NO_DRAW = 128
+private const val EYE_STANDING = 28f
+private const val EYE_CROUCHED = 12f
 private const val MUZZLE_LIGHT = 0.1
 private const val MUZZLE_RADIUS = 200f
 private const val MUZZLE_AHEAD = 18f
@@ -117,6 +120,12 @@ private constructor(
 
     val state: ClientState
         get() = clientState
+
+    val localEntity: Int
+        get() = networkDecoder.playerNum + 1
+
+    val hltv: Boolean
+        get() = networkDecoder.hltv
 
     fun presentedCamera(seconds: Double): Camera {
         if (recentCameras.isEmpty()) return clientState.camera
@@ -212,6 +221,7 @@ private constructor(
     fun presentedScene(
         seconds: Double,
         camera: Camera = presentedCamera(seconds),
+        followedEntity: Int? = null,
     ): PresentedScene {
         val clientTime = clientTime(seconds)
         val renderTime = clientTime - INTERPOLATION
@@ -227,17 +237,21 @@ private constructor(
                     if (player && gaitSequence != 0) gaitTracks[entity.number]?.gait else null
                 PresentedEntity(entity, origin, angles, gait, sequenceChanges[entity.number])
             }
+        val followed = followedEntity?.let { number ->
+            entities.firstOrNull { it.entity.number == number }?.takeIf(::followable)
+        }
+        val modelNames = networkDecoder.modelNames()
 
         return PresentedScene(
-            camera = camera,
+            camera = followed?.let { playerCamera(it, camera.fov) } ?: camera,
             time = seconds,
             clientTime = clientTime,
-            viewEntity = clientState.viewEntity,
+            viewEntity = followed?.entity?.number ?: clientState.viewEntity,
             entities = entities,
             players = clientState.players,
-            status = clientState.status,
-            viewModelAnimation = clientState.viewModelAnimation,
-            modelNames = networkDecoder.modelNames(),
+            status = if (followed != null) Status() else clientState.status,
+            viewModelAnimation = if (followed != null) null else clientState.viewModelAnimation,
+            modelNames = modelNames,
             sprites = effects.sprites,
             dots = effects.dots,
             beams = effects.beams,
@@ -247,7 +261,42 @@ private constructor(
             lights = dynamicLights(clientTime, entities, effects.lights(seconds)),
             decals = effects.decals,
             decalRevision = effects.decalRevision,
+            povEntity = followed?.entity?.number,
+            viewModelPath = followed?.let { viewModelPath(it.entity, modelNames) },
         )
+    }
+
+    private fun followable(entity: PresentedEntity): Boolean {
+        val state = entity.entity
+        if ((state.intField("effects") and EF_NO_DRAW) != 0) return false
+        if (state.intField("iuser1") != 0) return false
+        val player = clientState.players.firstOrNull { it.slot + 1 == state.number } ?: return false
+
+        return !player.hltv && player.name.isNotBlank()
+    }
+
+    private fun playerCamera(
+        entity: PresentedEntity,
+        fov: Float,
+    ): Camera {
+        val eye = if (entity.entity.intField("usehull") == 1) EYE_CROUCHED else EYE_STANDING
+        val angles = Vector3(-3f * entity.angles.x, entity.angles.y, 0f)
+        val origin = Vector3(entity.origin.x, entity.origin.y, entity.origin.z + eye)
+
+        return Camera(origin, angles, angles.cpy(), if (fov > 0f) fov else DEFAULT_FOV)
+    }
+
+    private fun viewModelPath(
+        entity: EntityState,
+        modelNames: Map<Int, String>,
+    ): String? {
+        val model = modelNames[entity.intField("weaponmodel")] ?: return null
+        val path = model.replace('\\', '/')
+        val nameStart = path.lastIndexOf('/') + 1
+        val name = path.substring(nameStart)
+        if (!name.startsWith("p_", ignoreCase = true)) return null
+
+        return path.substring(0, nameStart) + "v_" + name.substring(2)
     }
 
     private fun dynamicLights(
@@ -257,7 +306,7 @@ private constructor(
     ): List<DynamicLight> {
         val lights = ArrayList<DynamicLight>(messageLights)
         val since = clientTime.toDouble() - Float.fromBits(snapshotServerTime).toDouble()
-        val local = localEntity()
+        val local = localEntity
         for (presented in entities) {
             val entity = presented.entity
             val number = entity.number
@@ -391,6 +440,7 @@ private constructor(
             lightStyles = emptyMap(),
             entities = emptyList(),
             players = emptyList(),
+            spectatorEntities = emptySet(),
             status = Status(),
             chat = emptyList(),
             kills = emptyList(),
@@ -752,10 +802,7 @@ private constructor(
         }
     }
 
-    private fun viewEntity(): Int =
-        clientState.viewEntity.takeIf { it > 0 } ?: (networkDecoder.playerNum + 1)
-
-    private fun localEntity(): Int = networkDecoder.playerNum + 1
+    private fun viewEntity(): Int = clientState.viewEntity.takeIf { it > 0 } ?: localEntity
 
     private fun placeEvent(
         entity: Int,
@@ -990,6 +1037,7 @@ private constructor(
         val entities = latest?.entities ?: clientState.entities
         updateSequenceChanges(entities, latest?.serverTimeBits)
         val players = networkDecoder.players
+        val spectatorEntities = networkDecoder.spectatorEntities
         val status = networkDecoder.status
         val chat = networkDecoder.chat
         val kills = networkDecoder.killFeed
@@ -1001,6 +1049,7 @@ private constructor(
         if (
             entities !== clientState.entities ||
                 players != clientState.players ||
+                spectatorEntities != clientState.spectatorEntities ||
                 status != clientState.status ||
                 chat != clientState.chat ||
                 kills != clientState.kills ||
@@ -1014,6 +1063,7 @@ private constructor(
                 clientState.copy(
                     entities = entities,
                     players = players,
+                    spectatorEntities = spectatorEntities,
                     status = status,
                     chat = chat,
                     kills = kills,

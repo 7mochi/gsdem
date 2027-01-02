@@ -29,6 +29,7 @@ import io.github.nanamochi.gsdem.graphics.world.World
 import io.github.nanamochi.gsdem.graphics.world.WorldRenderer
 import io.github.nanamochi.gsdem.simulation.PresentedScene
 import io.github.nanamochi.gsdem.simulation.Simulation
+import io.github.nanamochi.gsdem.simulation.state.Status
 import io.github.nanamochi.gsdem.ui.Playback
 import io.github.nanamochi.gsdem.ui.hud.Hud
 import io.github.nanamochi.gsdem.ui.hud.HudProfile
@@ -39,6 +40,7 @@ import io.github.nanamochi.gsdem.ui.theme.textButton
 import io.github.nanamochi.gsdem.ui.util.Format
 import io.github.nanamochi.gsdem.ui.widget.ExportDialog
 import io.github.nanamochi.gsdem.ui.widget.PlaybackControls
+import io.github.nanamochi.gsdem.ui.widget.PovSelector
 import io.github.nanamochi.gsdem.ui.widget.TimelinePreview
 import java.nio.file.Path
 import kotlin.concurrent.thread
@@ -69,9 +71,23 @@ internal class ViewerScreen(
     private val hud = Hud(content, profile, localization, hudScale)
     private val overlayStage = Stage(ExtendViewport(960f, 720f))
     private val headlessExport = exportRequest != null
-    private val preview = TimelinePreview(skin, playback.duration, ::renderPreviewFrame)
+    private var followedEntity: Int? = null
+    private val preview =
+        TimelinePreview(skin, playback.duration, ::renderPreviewFrame) {
+            followedEntity
+        }
     private val controls = PlaybackControls(skin, playback, preview)
+    private val povSelector =
+        PovSelector(
+            skin = skin,
+            localization = localization,
+            onSelect = { followedEntity = it },
+            onActivity = { controls.activity() },
+        )
     private val backOverlay: Table
+    private val povNoticeLabel: Label
+    private val povNoticeOverlay: Table
+    private var lastScene: PresentedScene? = null
     private val exportProgressBar: ProgressBar
     private val exportProgressLabel: Label
     private val exportEtaLabel: Label
@@ -116,6 +132,7 @@ internal class ViewerScreen(
                 background("control-bar")
                 add(backButton)
                 add(exportButton).padLeft(8f)
+                add(povSelector).padLeft(12f)
             }
         backOverlay =
             Table().apply {
@@ -124,6 +141,23 @@ internal class ViewerScreen(
                 pad(10f)
                 touchable = Touchable.childrenOnly
                 add(backBar)
+            }
+
+        povNoticeLabel = Label("", skin, "control")
+        povNoticeOverlay =
+            Table(skin).apply {
+                setFillParent(true)
+                top().center()
+                padTop(64f)
+                touchable = Touchable.childrenOnly
+                add(
+                    Table(skin).apply {
+                        background("card")
+                        pad(8f)
+                        add(povNoticeLabel)
+                    },
+                )
+                isVisible = false
             }
 
         exportProgressBar = ProgressBar(0f, 100f, 1f, false, skin)
@@ -189,6 +223,7 @@ internal class ViewerScreen(
             }
 
         overlayStage.addActor(backOverlay)
+        overlayStage.addActor(povNoticeOverlay)
         overlayStage.addActor(controlsOverlay)
         overlayStage.addActor(preview)
         overlayStage.addActor(exportNoticeOverlay)
@@ -236,6 +271,16 @@ internal class ViewerScreen(
                             playback.seek(playback.time + 5.0)
                             controls.activity()
                             controls.refresh()
+                            true
+                        }
+                        Input.Keys.LEFT_BRACKET -> {
+                            povSelector.cycle(-1)
+                            controls.activity()
+                            true
+                        }
+                        Input.Keys.RIGHT_BRACKET -> {
+                            povSelector.cycle(1)
+                            controls.activity()
                             true
                         }
                         else -> false
@@ -318,6 +363,7 @@ internal class ViewerScreen(
         }
 
         playback.update(delta)
+        updatePovSelector()
 
         val stopped = simulation.stopped
         if (stopped != null && !reportedStop) {
@@ -326,6 +372,7 @@ internal class ViewerScreen(
         }
 
         renderScene(Gdx.graphics.width, Gdx.graphics.height, playback.time, delta)
+        updatePovNotice()
         preview.update()
 
         controls.update(delta)
@@ -335,6 +382,28 @@ internal class ViewerScreen(
         backOverlay.isVisible = controls.isVisible && exportDialog == null
         backOverlay.color.a = controls.color.a
         overlayStage.draw()
+    }
+
+    private fun updatePovSelector() {
+        val state = simulation.state
+        povSelector.update(
+            state.players,
+            state.spectatorEntities,
+            simulation.localEntity,
+            simulation.hltv,
+        )
+    }
+
+    private fun updatePovNotice() {
+        val selected = followedEntity
+        val scene = lastScene
+        val waiting = selected != null && scene != null && scene.povEntity == null
+        if (waiting) {
+            val name = povSelector.selectedName().orEmpty()
+            povNoticeLabel.setText(localization.format("viewer.pov.unavailable", name))
+        }
+        povNoticeOverlay.isVisible =
+            waiting && exportDialog == null && activeExport == null && pendingExport == null
     }
 
     override fun resize(
@@ -400,7 +469,8 @@ internal class ViewerScreen(
         delta: Float,
     ) {
         val state = simulation.state
-        val scene = simulation.presentedScene(time)
+        val scene = simulation.presentedScene(time, followedEntity = followedEntity)
+        lastScene = scene
         val camera = scene.camera.copy(fov = fov)
         val presented = scene.copy(camera = camera)
         renderer.render(
@@ -410,7 +480,13 @@ internal class ViewerScreen(
             styles = state.lightStyles,
             time = presented.clientTime,
         )
-        hud.render(delta, state.copy(camera = camera), time.toFloat())
+        val hudState =
+            if (scene.povEntity != null) {
+                state.copy(camera = camera, status = Status())
+            } else {
+                state.copy(camera = camera)
+            }
+        hud.render(delta, hudState, time.toFloat())
     }
 
     private fun renderPreviewFrame(
@@ -459,6 +535,7 @@ internal class ViewerScreen(
 
         backOverlay.isVisible = false
         controls.isVisible = false
+        povNoticeOverlay.isVisible = false
         exportStartTimeNanos = 0L
         exportProgressBar.value = 0f
         exportProgressLabel.setText(localization.format("export.progress", 0))
